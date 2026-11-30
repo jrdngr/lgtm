@@ -21,6 +21,7 @@ use ghostty_vt::selection::Selection;
 use ghostty_vt::style::RgbColor;
 use ghostty_vt::terminal::{Point as VtPoint, PointCoordinate};
 use ghostty_vt::{Event, Terminal, TerminalOptions, fmt, key, mouse};
+use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
     Font, Global, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point,
@@ -102,6 +103,8 @@ pub struct TermView {
     /// Where the button went down, until the drag has gone far enough to select.
     press_at: Option<gpui::Point<gpui::Pixels>>,
     mouse_down: bool,
+    /// ⌘ is held over a link.
+    link_hover: bool,
     /// While a selection drag sits past the top or bottom edge: lines to scroll each tick
     /// (negative is up), and the pointer's x and Option key.
     autoscroll: Option<autoscroll::Edge>,
@@ -184,6 +187,7 @@ impl TermView {
                 drag_from: None,
                 press_at: None,
                 mouse_down: false,
+                link_hover: false,
                 autoscroll: None,
                 autoscrolling: false,
                 pressed: None,
@@ -523,6 +527,7 @@ impl Render for TermView {
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::mouse_up_out))
             .on_mouse_up_out(MouseButton::Right, cx.listener(Self::mouse_up_out))
             .on_scroll(cx.listener(Self::scroll))
+            .when(self.link_hover, |el| el.cursor_pointer())
             .child(
                 canvas(
                     move |bounds, window, cx| this.update(cx, |t, cx| t.layout(bounds, window, cx)),

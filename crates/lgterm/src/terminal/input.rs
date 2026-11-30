@@ -153,6 +153,26 @@ impl TermView {
         }
     }
 
+    /// Shows the pointing hand while ⌘ is held over a link, which a ⌘-click opens.
+    pub fn hover_link(&mut self, pos: Point<Pixels>, mods: &Modifiers, cx: &mut Context<Self>) {
+        let over = mods.platform && self.inside(pos) && self.link_at(pos).is_some();
+        if over != self.link_hover {
+            self.link_hover = over;
+            cx.notify();
+        }
+    }
+
+    /// Whether `pos` is on the grid.
+    fn inside(&self, pos: Point<Pixels>) -> bool {
+        self.grid.is_some_and(|(origin, cell)| {
+            let (x, y) = (pos.x - origin.x, pos.y - origin.y);
+            x >= px(0.)
+                && y >= px(0.)
+                && x < cell.width * self.cols as f32
+                && y < cell.height * self.rows as f32
+        })
+    }
+
     fn link_at(&mut self, pos: Point<Pixels>) -> Option<Link> {
         let (x, y) = self.cell_at(pos)?;
         let frame = self.snap.get_mut().frame(&self.vt).ok()?;
@@ -230,6 +250,7 @@ impl TermView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.hover_link(ev.position, &ev.modifiers, cx);
         if self.reports_mouse(&ev.modifiers) {
             let button = ev.pressed_button.and_then(mouse_button);
             self.send_mouse(mouse::Action::Motion, button, ev.position, &ev.modifiers);

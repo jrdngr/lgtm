@@ -57,8 +57,13 @@ impl Render for Workspace {
                     w.deselect(cx);
                 }
             }))
-            .on_modifiers_changed(cx.listener(|w, ev: &ModifiersChangedEvent, _, cx| {
-                w.set_held(Held::from(ev.modifiers), cx)
+            .on_modifiers_changed(cx.listener(|w, ev: &ModifiersChangedEvent, win, cx| {
+                w.set_held(Held::from(ev.modifiers), cx);
+                let pos = win.mouse_position();
+                for t in w.terms.values() {
+                    t.view
+                        .update(cx, |v, cx| v.hover_link(pos, &ev.modifiers, cx));
+                }
             }))
             .on_drag_move(cx.listener(|w, ev: &DragMoveEvent<SidebarDrag>, _, cx| {
                 let width = sidebar::snap(ev.event.position.x.as_f32());
