@@ -226,6 +226,23 @@ pub(super) const GORP_SYMBOLS: &str = r#"
 (method name: (identifier) @name) @symbol
 "#;
 
+const ROC_VENDORED: &str = include_str!("../../grammars/roc/queries/highlights.scm");
+
+/// Roc's query, with its Helix names renamed to the classes we color.
+pub(super) fn roc_highlights() -> String {
+    ROC_VENDORED
+        .replace("@namespace", "@module")
+        .replace("@variable.other.member", "@property")
+}
+
+pub(super) const ROC_SYMBOLS: &str = r#"
+(file (value_declaration (decl_left (identifier_pattern (identifier) @name))) @symbol)
+(nominal_methods (value_declaration (decl_left (identifier_pattern (identifier) @name))) @symbol)
+(file (alias_type_def (apply_type (concrete_type) @name)) @symbol)
+(file (opaque_type_def (apply_type (concrete_type) @name)) @symbol)
+(file (nominal_type_def (apply_type (concrete_type) @name)) @symbol)
+"#;
+
 /// Commit messages: the grammar's own query captures twice, which tree-sitter-highlight
 /// can't take, and names classes we don't color.
 pub(super) const COMMIT_HIGHLIGHTS: &str = r#"

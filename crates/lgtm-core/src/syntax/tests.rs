@@ -13,7 +13,7 @@ fn symbols(path: &str, src: &str) -> Vec<(String, u32, u32)> {
 
 #[test]
 fn every_language_builds() {
-    assert_eq!(LazyLock::force(&LANGS).len(), 23);
+    assert_eq!(LazyLock::force(&LANGS).len(), 24);
 }
 
 #[test]
@@ -343,5 +343,31 @@ fn commit_messages_and_ini_configs_are_highlighted() {
     assert_eq!(
         class(".env", "A=1\n", 0),
         ["property", "operator", "string"]
+    );
+}
+
+#[test]
+fn roc_highlights_by_capture_precedence_and_lists_top_level_definitions() {
+    let src = "## A shape.\nShape : [Circle(F64)]\n\narea : Shape -> F64\narea = |shape|\n    match shape {\n        Circle(r) => Num.pi * r * r\n    }\n";
+    let lines = highlight_file("shapes.roc", src);
+    let class_at = |line: usize, col: u32| {
+        let mut end = 0;
+        let seg = lines[line].iter().find(|s| {
+            end += s.1;
+            end > col
+        });
+        seg.and_then(|s| s.0).map(|c| HIGHLIGHT_NAMES[c as usize])
+    };
+    assert_eq!(class_at(0, 0), Some("comment"));
+    assert_eq!(class_at(1, 0), Some("type"));
+    assert_eq!(class_at(3, 0), Some("function"));
+    assert_eq!(class_at(4, 0), Some("function"));
+    assert_eq!(class_at(4, 8), Some("variable.parameter"));
+    assert_eq!(class_at(5, 4), Some("keyword"));
+    assert_eq!(class_at(6, 8), Some("constructor"));
+    assert_eq!(class_at(6, 21), Some("module"));
+    assert_eq!(
+        symbols("shapes.roc", src),
+        [("Shape".into(), 1, 2), ("area".into(), 4, 8)]
     );
 }

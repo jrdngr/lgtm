@@ -242,7 +242,8 @@ fn kind_of(node_kind: &str) -> SymbolKind {
         "macro_definition"
         | "init_declaration"
         | "deinit_declaration"
-        | "subscript_declaration" => SymbolKind::Function,
+        | "subscript_declaration"
+        | "value_declaration" => SymbolKind::Function,
         _ => SymbolKind::Class,
     }
 }

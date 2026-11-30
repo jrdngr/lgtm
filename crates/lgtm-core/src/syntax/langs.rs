@@ -65,6 +65,7 @@ impl Lang {
 
 unsafe extern "C" {
     fn tree_sitter_gorp() -> *const ();
+    fn tree_sitter_roc() -> *const ();
 }
 
 /// Gorp's grammar, compiled from `grammars/gorp` by the build script.
@@ -72,6 +73,12 @@ unsafe extern "C" {
 // `TSLanguage`.
 const GORP: tree_sitter_language::LanguageFn =
     unsafe { tree_sitter_language::LanguageFn::from_raw(tree_sitter_gorp) };
+
+/// Roc's grammar, compiled from `grammars/roc` by the build script.
+// SAFETY: `tree_sitter_roc` is the generated parser's entry point and returns its static
+// `TSLanguage`.
+const ROC: tree_sitter_language::LanguageFn =
+    unsafe { tree_sitter_language::LanguageFn::from_raw(tree_sitter_roc) };
 
 /// Markdown's inline grammar, which only runs injected into the block grammar.
 static MD_INLINE: LazyLock<HighlightConfiguration> = LazyLock::new(|| {
@@ -315,6 +322,12 @@ pub(super) static LANGS: LazyLock<HashMap<&'static str, Lang>> = LazyLock::new(|
                 .leading(&["comment"]),
         ),
         (
+            "roc",
+            Lang::new(ROC.into(), "roc", &roc_highlights(), "")
+                .symbols(ROC_SYMBOLS)
+                .leading(&["line_comment", "doc_comment", "annotation_type_def"]),
+        ),
+        (
             "just",
             Lang::new(
                 codebook_tree_sitter_just::LANGUAGE.into(),
@@ -422,6 +435,7 @@ pub(super) fn lang_key(path: &str) -> Option<&'static str> {
         "hcl" | "tf" | "tfvars" | "terraform" => "hcl",
         "dockerfile" | "containerfile" | "docker" => "dockerfile",
         "gorp" => "gorp",
+        "roc" => "roc",
         "just" | "justfile" => "just",
         "jjdescription" | "gitcommit" => "gitcommit",
         "ini" | "cfg" | "gitconfig" | "editorconfig" | "env" => "ini",

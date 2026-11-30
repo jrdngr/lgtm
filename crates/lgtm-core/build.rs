@@ -1,10 +1,18 @@
 fn main() {
     // Grammars with no crate, vendored from their repos.
-    let gorp = "grammars/gorp/src";
-    cc::Build::new()
-        .include(gorp)
-        .file(format!("{gorp}/parser.c"))
-        .flag_if_supported("-Wno-unused-parameter")
-        .compile("tree-sitter-gorp");
-    println!("cargo:rerun-if-changed={gorp}");
+    grammar("gorp", &["parser.c"]);
+    grammar("roc", &["parser.c", "scanner.c"]);
+}
+
+fn grammar(name: &str, files: &[&str]) {
+    let src = format!("grammars/{name}/src");
+    let mut build = cc::Build::new();
+    build
+        .include(&src)
+        .flag_if_supported("-Wno-unused-parameter");
+    for file in files {
+        build.file(format!("{src}/{file}"));
+    }
+    build.compile(&format!("tree-sitter-{name}"));
+    println!("cargo:rerun-if-changed={src}");
 }
