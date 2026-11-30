@@ -9,7 +9,8 @@ fn grammar(name: &str, files: &[&str]) {
     let mut build = cc::Build::new();
     build
         .include(&src)
-        .flag_if_supported("-Wno-unused-parameter");
+        .flag_if_supported("-Wno-unused-parameter")
+        .flag_if_supported("-Wno-unused-function");
     for file in files {
         build.file(format!("{src}/{file}"));
     }
