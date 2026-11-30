@@ -84,6 +84,8 @@ pub fn preview_groups() -> Vec<Group> {
             ("g g  g e", "top, bottom"),
             ("space p  Esc", "back to the text"),
             ("space m", "mode"),
+            ("C-w v  C-w s", "split right, below"),
+            ("C-w <  C-w >", "move divider"),
             ("click", "open a link"),
             (":", "command"),
         ],

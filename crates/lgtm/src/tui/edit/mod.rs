@@ -21,7 +21,7 @@ use ratatui::crossterm::event::KeyEvent;
 use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::fold::Folds;
 use crate::edit::gutter::Mark;
-use crate::edit::keymap::Pick;
+use crate::edit::keymap::{self, Pick};
 use crate::edit::keys::{Action, Keys, Mode, View};
 use crate::edit::motion;
 use crate::tui::files::FileTree;
@@ -340,9 +340,13 @@ impl Editor {
     /// Opens `file`, else the buffer in view at its cursor's line, in an lgterm or herdr pane
     /// to the right or below. Elsewhere `file` opens as a buffer here.
     pub fn split(&mut self, file: Option<&str>, right: bool) {
-        let here = self
-            .current()
-            .map(|b| (b.name.clone(), b.line_of(b.sel.head) as u32 + 1));
+        let here = self.open.get(self.cur).map(|o| {
+            let line = match &o.preview {
+                Some(p) => p.src_line(),
+                None => o.buf.line_of(o.buf.sel.head),
+            };
+            (o.buf.name.clone(), line as u32 + 1)
+        });
         let (name, line) = match (file, here) {
             (Some(f), Some((name, line))) if f == name => (name, line),
             (Some(f), _) => (f.to_string(), 1),
@@ -783,6 +787,9 @@ impl Editor {
             }
             return Outcome::None;
         }
+        if self.previewing() && self.window_key(key) {
+            return Outcome::None;
+        }
         if let Some(p) = self.open.get_mut(self.cur).and_then(|o| o.preview.as_mut()) {
             match p.key(key) {
                 preview::Outcome::None => {}
@@ -821,6 +828,26 @@ impl Editor {
             open.folds.reveal(line);
         }
         Outcome::None
+    }
+
+    /// Runs `C-w` and the key after it through the text's keys, which leave the text alone
+    /// for those. False for any other key.
+    fn window_key(&mut self, key: KeyEvent) -> bool {
+        let starts = keymap::name(&key).as_deref() == Some("C-w");
+        if !starts && !self.keys.pending().starts_with("C-w") {
+            return false;
+        }
+        let Some(open) = self.open.get_mut(self.cur) else {
+            return false;
+        };
+        let view = View {
+            height: self.height,
+            hidden: &[],
+            wrap: None,
+        };
+        let action = self.keys.press(&mut open.buf, key, view);
+        self.act(action);
+        true
     }
 
     /// Does what a key asked of the screen.
@@ -1111,6 +1138,33 @@ mod tests {
         press(&mut e, "l");
         angle(&mut e, '>');
         assert_ne!(e.open[e.cur].buf.text.to_string(), "one\n");
+    }
+
+    #[test]
+    fn ctrl_w_runs_in_a_preview_as_in_the_text_and_leaves_the_preview_keys_alone() {
+        use ratatui::buffer::Buffer as Screen;
+        use ratatui::layout::Rect;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "# One\n\ntwo\n").unwrap();
+        let mut e = Editor::new(dir.path());
+        e.open("a.md", 1).unwrap();
+        e.set_files(crate::tui::walk::list(dir.path()));
+        let area = Rect::new(0, 0, 120, 10);
+        let mut screen = Screen::empty(area);
+        e.draw(&mut crate::tui::paint::Canvas::new(&mut screen, area), area);
+        press(&mut e, "<space>p");
+        let before = e.sidebar_width;
+        press(&mut e, "<C-w>");
+        assert!(e.pending_menu().iter().any(|(k, _)| k == "v"));
+        press(&mut e, "<lt>");
+        e.draw(&mut crate::tui::paint::Canvas::new(&mut screen, area), area);
+        press(&mut e, "<lt>");
+        assert_eq!(e.files_width.map(|w| w.abs_diff(before)), Some(8));
+        press(&mut e, "j<C-w>x");
+        assert!(e.previewing() && e.pending_menu().is_empty());
+        press(&mut e, "<esc>");
+        assert!(!e.previewing());
+        assert_eq!(e.open[e.cur].buf.text.to_string(), "# One\n\ntwo\n");
     }
 
     #[test]
