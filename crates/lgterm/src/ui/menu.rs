@@ -1,5 +1,7 @@
-//! Right-click menus: a terminal's, a tab's, a tab bar's, a space's, an empty slot's, and a layout's.
+//! Right-click menus: a terminal's, a tab's, a tab bar's, a space's, an empty slot's, a layout's,
+//! and a group's. A space's has a submenu of groups to move it to.
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
     Point, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, px, rgb,
@@ -11,7 +13,7 @@ use super::overlay::Overlay;
 use super::rename::Target;
 use crate::agents::Kind;
 use crate::ipc::Place;
-use crate::model::{COLORS, LayoutId, Model, SlotId, SpaceId, SplitId, Tab, TermId};
+use crate::model::{COLORS, GroupId, LayoutId, Model, SlotId, SpaceId, SplitId, Tab, TermId};
 use crate::terminal::{Copy, Paste};
 use crate::theme;
 
@@ -26,11 +28,14 @@ pub enum For {
     /// An empty slot.
     Slot(SlotId),
     Layout(LayoutId),
+    Group(GroupId),
 }
 
 pub struct Menu {
     pub at: Point<Pixels>,
     pub target: For,
+    /// The groups submenu is open.
+    sub: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -49,7 +54,20 @@ enum Item {
     RemoveFromWindow,
     RemoveSplit,
     Delete,
+    LoadGroup,
+    NewGroup,
+    /// Opens the submenu of groups.
+    MoveToGroup,
+    JoinGroup(GroupId),
+    RemoveFromGroup,
+    Ungroup,
+    Separator,
 }
+
+/// A separator's height, with its margins.
+const SEPARATOR: f32 = 9.;
+/// The space colors row's height.
+const SWATCHES: f32 = 30.;
 
 /// The first key of the palette command named `command`, as the palette shows it.
 fn key(command: &str) -> String {
@@ -72,7 +90,11 @@ impl Workspace {
         if self.overlay_has_keyboard() {
             self.close_overlay(window, cx);
         }
-        self.overlay = Some(Overlay::Menu(Menu { at, target }));
+        self.overlay = Some(Overlay::Menu(Menu {
+            at,
+            target,
+            sub: false,
+        }));
         cx.notify();
     }
 
@@ -83,7 +105,19 @@ impl Workspace {
         }
     }
 
+    fn show_sub(&mut self, open: bool, cx: &mut Context<Self>) {
+        if let Some(Overlay::Menu(menu)) = &mut self.overlay
+            && menu.sub != open
+        {
+            menu.sub = open;
+            cx.notify();
+        }
+    }
+
     fn run_menu(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(item, Item::MoveToGroup | Item::Separator) {
+            return self.show_sub(matches!(item, Item::MoveToGroup), cx);
+        }
         let Some(Overlay::Menu(menu)) = self.overlay.take() else {
             return;
         };
@@ -137,6 +171,28 @@ impl Workspace {
                 }
             }
             (For::Layout(id), Item::Delete) => self.confirm_delete_layout(id, window, cx),
+            (For::Space(id, _), Item::NewGroup) => {
+                if let Some(g) = self.model.new_group(id)
+                    && !self.sidebar_icons()
+                {
+                    self.collapsed.remove(&g.0);
+                    self.start_rename(Target::Group(g), String::new(), window, cx);
+                } else {
+                    self.focus_current(window, cx);
+                }
+            }
+            (For::Space(id, _), Item::JoinGroup(g)) => {
+                self.apply(window, cx, |m| m.move_to_group(id, g))
+            }
+            (For::Space(id, _), Item::RemoveFromGroup) => {
+                self.apply(window, cx, |m| m.remove_from_group(id))
+            }
+            (For::Group(g), Item::LoadGroup) => self.apply(window, cx, |m| m.load_group(g)),
+            (For::Group(g), Item::Rename) => {
+                let text = self.model.find_group(g).map(|g| g.name.clone());
+                self.start_rename(Target::Group(g), text.unwrap_or_default(), window, cx);
+            }
+            (For::Group(g), Item::Ungroup) => self.apply(window, cx, |m| m.ungroup(g)),
             _ => cx.notify(),
         }
     }
@@ -218,6 +274,14 @@ impl Workspace {
                 if slot.is_some_and(|s| self.removable(s)) {
                     items.push(named(Item::RemoveSplit, "Remove split", ""));
                 }
+                items.push(named(Item::Separator, "", ""));
+                if !self.joinable(id).is_empty() {
+                    items.push((Item::MoveToGroup, "Move to group".into(), "›".into()));
+                }
+                items.push(named(Item::NewGroup, "New group", ""));
+                if self.model.find_space(id).is_some_and(|s| s.group.is_some()) {
+                    items.push(named(Item::RemoveFromGroup, "Remove from group", ""));
+                }
                 items
             }
             For::Slot(slot) => [named(Item::RemoveSplit, "Remove split", "")]
@@ -231,54 +295,90 @@ impl Workspace {
                 }
                 items
             }
+            For::Group(_) => vec![
+                named(Item::LoadGroup, "Load into layout", ""),
+                named(Item::Rename, "Rename", ""),
+                named(Item::Separator, "", ""),
+                named(Item::Ungroup, "Ungroup", ""),
+            ],
         }
     }
 
-    pub(super) fn render_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Some(Overlay::Menu(menu)) = &self.overlay else {
-            return None;
-        };
-        let target = menu.target;
-        let rows = self
-            .items(target, cx)
-            .into_iter()
-            .enumerate()
-            .map(|(i, (item, name, key))| {
-                let group = format!("menu-item-{i}");
-                let danger = matches!(item, Item::Delete);
-                div()
-                    .id(("menu-item", i))
-                    .group(group.clone())
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(24.))
-                    .h(theme::ui(26.))
-                    .px(px(10.))
-                    .rounded(px(5.))
-                    .text_color(rgb(if danger { theme::DANGER } else { theme::TEXT }))
-                    .hover(|s| {
-                        s.bg(rgb(if danger { theme::DANGER } else { theme::FOCUS }))
-                            .text_color(rgb(theme::BADGE_TEXT))
-                    })
-                    .cursor_pointer()
-                    .child(name)
-                    .child(
-                        div()
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .group_hover(group, |s| s.text_color(rgb(theme::BADGE_TEXT)))
-                            .child(key),
-                    )
-                    .on_click(cx.listener(move |w, _, window, cx| w.run_menu(item, window, cx)))
-            })
-            .collect::<Vec<_>>();
-        let swatches = match target {
-            For::Space(id, _) => Some(self.swatches(id, cx)),
-            _ => None,
-        };
-        let list = div()
-            .id("menu")
-            .min_w(px(200.))
+    /// The groups `space` could move to: every one but its own.
+    fn joinable(&self, space: SpaceId) -> Vec<(GroupId, String)> {
+        let own = self.model.find_space(space).and_then(|s| s.group);
+        self.model
+            .groups
+            .iter()
+            .filter(|g| Some(g.id) != own)
+            .map(|g| (g.id, g.name.clone()))
+            .collect()
+    }
+
+    /// A menu's list of rows.
+    fn menu_list(
+        &self,
+        id: &'static str,
+        head: Option<AnyElement>,
+        items: Vec<(Item, String, String)>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let rows = items.into_iter().enumerate().map(|(i, (item, name, key))| {
+            if matches!(item, Item::Separator) {
+                return div()
+                    .h(px(1.))
+                    .mx(px(2.))
+                    .my(px((SEPARATOR - 1.) / 2.))
+                    .bg(rgb(theme::CARD_BORDER))
+                    .into_any_element();
+            }
+            let group = format!("{id}-item-{i}");
+            let danger = matches!(item, Item::Delete);
+            let opens = matches!(item, Item::MoveToGroup);
+            let held = opens && matches!(&self.overlay, Some(Overlay::Menu(m)) if m.sub);
+            div()
+                .id((id, i))
+                .group(group.clone())
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(24.))
+                .h(theme::ui(26.))
+                .px(px(10.))
+                .rounded(px(5.))
+                .text_color(rgb(if danger { theme::DANGER } else { theme::TEXT }))
+                .when(held, |d| {
+                    d.bg(rgb(theme::FOCUS)).text_color(rgb(theme::BADGE_TEXT))
+                })
+                .hover(|s| {
+                    s.bg(rgb(if danger { theme::DANGER } else { theme::FOCUS }))
+                        .text_color(rgb(theme::BADGE_TEXT))
+                })
+                .cursor_pointer()
+                .child(name)
+                .child(
+                    div()
+                        .text_color(rgb(if held {
+                            theme::BADGE_TEXT
+                        } else {
+                            theme::TEXT_MUTED
+                        }))
+                        .group_hover(group, |s| s.text_color(rgb(theme::BADGE_TEXT)))
+                        .child(key),
+                )
+                .when(id == "menu-item", |d| {
+                    d.on_hover(cx.listener(move |w, hovered: &bool, _, cx| {
+                        if *hovered {
+                            w.show_sub(opens, cx);
+                        }
+                    }))
+                })
+                .on_click(cx.listener(move |w, _, window, cx| w.run_menu(item, window, cx)))
+                .into_any_element()
+        });
+        div()
+            .id(id)
+            .min_w(px(if id == "menu-item" { 200. } else { 150. }))
             .p(px(4.))
             .flex()
             .flex_col()
@@ -288,11 +388,55 @@ impl Workspace {
             .rounded(px(8.))
             .shadow_lg()
             .text_size(theme::ui(13.))
+            .children(head)
+            .children(rows)
+    }
+
+    pub(super) fn render_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(Overlay::Menu(menu)) = &self.overlay else {
+            return None;
+        };
+        let (target, at, sub) = (menu.target, menu.at, menu.sub);
+        let items = self.items(target, cx);
+        let swatches = match target {
+            For::Space(id, _) => Some(self.swatches(id, cx)),
+            _ => None,
+        };
+        // The submenu's top lines up with its row.
+        let mut top = if swatches.is_some() { SWATCHES } else { 0. };
+        for (item, _, _) in &items {
+            match item {
+                Item::MoveToGroup => break,
+                Item::Separator => top += SEPARATOR,
+                _ => top += theme::ui(26.).as_f32(),
+            }
+        }
+        let submenu = match target {
+            For::Space(id, _) if sub => {
+                let groups = self
+                    .joinable(id)
+                    .into_iter()
+                    .map(|(g, name)| (Item::JoinGroup(g), name, String::new()))
+                    .collect();
+                Some(
+                    self.menu_list("submenu-item", None, groups, cx)
+                        .mt(px(top))
+                        .ml(px(-4.)),
+                )
+            }
+            _ => None,
+        };
+        let list = self
+            .menu_list("menu-item", swatches, items, cx)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let menus = div()
+            .flex()
+            .items_start()
             .on_mouse_down_out(cx.listener(|w, _, _, cx| w.close_menu(cx)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .children(swatches)
-            .children(rows);
-        Some(deferred(anchored().position(menu.at).snap_to_window().child(list)).into_any_element())
+            .child(list)
+            .children(submenu);
+        Some(deferred(anchored().position(at).snap_to_window().child(menus)).into_any_element())
     }
 
     /// A row of the space colors, the space's own ringed.

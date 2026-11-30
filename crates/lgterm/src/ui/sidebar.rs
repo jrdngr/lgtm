@@ -1,5 +1,7 @@
-//! The sidebar: every space and the agents in it, with the layout box at the bottom; or only
-//! space badges and layout maps when narrow.
+//! The sidebar: every space and the agents in it, groups as cards around their spaces, with the
+//! layout box at the bottom; or only space badges and layout maps when narrow.
+
+use std::collections::HashSet;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -120,59 +122,79 @@ impl Workspace {
         space_drag::track_sidebar(side, cx).into_any_element()
     }
 
-    /// One badge per space, with its worst status on the corner.
+    /// One badge per space, with its worst status on the corner, and a card around each
+    /// group's.
     fn badge_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let shown = self.model.layout().spaces();
-        self.model
-            .spaces
-            .iter()
-            .map(|space| {
-                let id = space.id;
-                let on = shown.contains(&id);
-                let status = self.agents.worst(space.terms());
-                let ring = if on {
-                    theme::ROW_SELECTED
-                } else {
-                    theme::SIDEBAR
-                };
-                let label = self.space_label(space);
-                let el = div()
-                    .id(("space-badge", id.0))
-                    .relative()
-                    .w(px(36.))
-                    .h(theme::ui(32.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .when(on, |d| d.bg(rgb(theme::ROW_SELECTED)))
-                    .when(!on, |d| d.hover(|s| s.bg(rgb(theme::ROW_HOVER))))
-                    .cursor_pointer()
-                    .child(badge::badge(
-                        space.color,
-                        &label,
-                        status.map(|s| self.mark(s)),
-                        ring,
-                    ))
-                    .children(
-                        self.space_number(id)
-                            .map(|n| badge::chip(n).absolute().top(px(-3.)).right(px(-5.))),
-                    )
-                    .space_row(id, label, cx);
-                space_drag::track_row(el, id, cx).into_any_element()
-            })
-            .collect()
+        let mut rows = Vec::new();
+        let mut cards = HashSet::new();
+        for space in &self.model.spaces {
+            match space.group {
+                Some(g) if cards.insert(g) => rows.push(self.group_badges(g, cx)),
+                Some(_) => {}
+                None => rows.push(self.badge_row(space, theme::SIDEBAR, cx)),
+            }
+        }
+        rows
     }
 
-    /// Each space, then the agents in it unless it's folded.
+    /// A space's badge on a background of `bg`.
+    pub(super) fn badge_row(&self, space: &Space, bg: u32, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.model.layout().spaces();
+        let id = space.id;
+        let on = shown.contains(&id);
+        let status = self.agents.worst(space.terms());
+        let ring = if on { theme::ROW_SELECTED } else { bg };
+        let label = self.space_label(space);
+        let el = div()
+            .id(("space-badge", id.0))
+            .relative()
+            .w(px(36.))
+            .h(theme::ui(32.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .when(on, |d| d.bg(rgb(theme::ROW_SELECTED)))
+            .when(!on, |d| d.hover(|s| s.bg(rgb(theme::ROW_HOVER))))
+            .cursor_pointer()
+            .child(badge::badge(
+                space.color,
+                &label,
+                status.map(|s| self.mark(s)),
+                ring,
+            ))
+            .children(
+                self.space_number(id)
+                    .map(|n| badge::chip(n).absolute().top(px(-3.)).right(px(-5.))),
+            )
+            .space_row(id, label, cx);
+        space_drag::track_row(el, id, cx).into_any_element()
+    }
+
+    /// Each space, then the agents in it unless it's folded; a group's spaces in its card.
     fn space_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::new();
+        let mut cards = HashSet::new();
         for (i, space) in self.model.spaces.iter().enumerate() {
-            rows.push(self.space_row(space, i > 0, cx));
-            if self.collapsed.contains(&space.id.0) {
-                continue;
+            match space.group {
+                Some(g) if cards.insert(g) => rows.push(self.group_card(g, i == 0, cx)),
+                Some(_) => {}
+                None => rows.extend(self.space_block(space, i > 0, cx)),
             }
+        }
+        rows
+    }
+
+    /// A space's row, then the agents in it unless it's folded.
+    pub(super) fn space_block(
+        &self,
+        space: &Space,
+        gap_above: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut rows = vec![self.space_row(space, gap_above, cx)];
+        if !self.collapsed.contains(&space.id.0) {
             for term in space.terms().filter(|t| self.is_agent((*t).into())) {
                 rows.push(self.agent_row(term, cx));
             }
@@ -320,7 +342,7 @@ impl Workspace {
     }
 }
 
-trait SpaceRow: Sized {
+pub(super) trait SpaceRow: Sized {
     /// Shows the space on click, renames it on double click, opens its menu on right click,
     /// and drags it.
     fn space_row(self, id: SpaceId, label: String, cx: &mut Context<Workspace>) -> Self;
@@ -331,6 +353,7 @@ impl SpaceRow for Stateful<gpui::Div> {
         self.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |w, ev: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
                 w.open_menu(For::Space(id, None), ev.position, window, cx)
             }),
         )

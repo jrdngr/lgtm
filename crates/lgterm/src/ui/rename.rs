@@ -1,4 +1,4 @@
-//! Renaming a layout or space in place in the sidebar, or a tab in its tab bar.
+//! Renaming a layout, group or space in place in the sidebar, or a tab in its tab bar.
 
 use gpui::{
     AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
@@ -8,12 +8,13 @@ use gpui::{
 use super::Workspace;
 use super::overlay::Overlay;
 use crate::field::{self, Key};
-use crate::model::{LayoutId, SpaceId, TermId};
+use crate::model::{GroupId, LayoutId, SpaceId, TermId};
 use crate::theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Layout(LayoutId),
+    Group(GroupId),
     Space(SpaceId),
     Term(TermId),
 }
@@ -53,7 +54,7 @@ impl Workspace {
     }
 
     /// Saves the name being typed. An empty space or tab name goes back to the one it follows;
-    /// an empty layout name keeps the old one.
+    /// an empty layout or group name keeps the old one.
     pub(super) fn finish_rename(&mut self, save: bool) {
         if !matches!(self.overlay, Some(Overlay::Rename(_))) {
             return;
@@ -73,6 +74,7 @@ impl Workspace {
                     l.name = name;
                 }
             }
+            Target::Group(id) => self.model.rename_group(id, name),
             Target::Space(id) => {
                 if let Some(s) = self.model.find_space_mut(id) {
                     s.name = name;

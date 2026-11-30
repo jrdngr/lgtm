@@ -81,6 +81,7 @@ impl State {
             state.model.replace_tab(Tab::Term(id), Tab::Messages);
         }
         state.model.name_layouts();
+        state.model.tidy_groups();
         state.model.is_valid().then_some(state)
     }
 

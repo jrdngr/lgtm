@@ -14,6 +14,8 @@ pub const CARD_BORDER: u32 = 0x3a3a3a;
 pub const FOCUS: u32 = 0x4f8cc9;
 pub const TAB_STRIP_BORDER: u32 = 0x2e2e2e;
 pub const TAB_ACTIVE: u32 = 0x313131;
+pub const GROUP: u32 = 0x1a1a1a;
+pub const GROUP_BORDER: u32 = 0x2c2c2c;
 
 pub const TEXT: u32 = 0xd9d9da;
 pub const TEXT_STRONG: u32 = 0xeeeeef;

@@ -56,6 +56,7 @@ impl From<OldModel> for Model {
             .collect();
         Model {
             spaces,
+            groups: vec![],
             layouts,
             active: old.active,
             next,

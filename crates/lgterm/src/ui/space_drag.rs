@@ -1,6 +1,6 @@
 //! Dragging a space by a sidebar row or its title: into a slot, onto another space's title to
 //! swap with it, beside a slot, or along an edge of the window; or to a new place in the
-//! sidebar list.
+//! sidebar list, in or out of a group. Groups drag by their header, to a new place in the list.
 
 use std::collections::HashMap;
 
@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use super::Workspace;
-use crate::model::{Side, SlotId, SpaceId, Tree, WindowDrop};
+use crate::model::{GroupId, Side, SlotId, SpaceId, Tree, WindowDrop};
 use crate::theme;
 
 /// How close to the window's edge a drop splits the whole layout.
@@ -19,9 +19,10 @@ const EDGE: f32 = 26.;
 /// The share of a slot's width or height, from each side, where a drop splits it.
 const SIDE: f32 = 0.25;
 
-/// A space being dragged.
+/// A space being dragged, or a whole group when `group` is set; then `space` is its first.
 pub(super) struct SpaceDrag {
     pub space: SpaceId,
+    pub group: Option<GroupId>,
     pub label: String,
 }
 
@@ -46,37 +47,64 @@ impl Render for SpaceDrag {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Target {
+pub(super) enum Target {
     Window(WindowDrop),
-    /// Before the space at this place in the sidebar list, or last.
-    List(usize),
+    /// Before the space at this place in the sidebar list, or last, in this group or none.
+    List(usize, Option<GroupId>),
+    /// A dragged group's new place: before the space at this place in the list, or last.
+    Group(usize),
 }
 
 /// Where things are while a space is dragged, and where it would land.
 #[derive(Default)]
 pub(super) struct SpaceDrop {
-    dragging: Option<SpaceId>,
-    target: Option<Target>,
-    main: Option<Bounds<Pixels>>,
-    sidebar: Option<Bounds<Pixels>>,
-    slots: HashMap<SlotId, Bounds<Pixels>>,
-    rows: HashMap<SpaceId, Bounds<Pixels>>,
+    pub(super) dragging: Option<SpaceId>,
+    pub(super) group: Option<GroupId>,
+    pub(super) target: Option<Target>,
+    pub(super) main: Option<Bounds<Pixels>>,
+    pub(super) sidebar: Option<Bounds<Pixels>>,
+    pub(super) slots: HashMap<SlotId, Bounds<Pixels>>,
+    pub(super) rows: HashMap<SpaceId, Bounds<Pixels>>,
+    pub(super) cards: HashMap<GroupId, Bounds<Pixels>>,
 }
 
 pub(super) trait DragsSpace {
     /// Drags `space` out from here.
     fn drags_space(self, space: SpaceId, label: String) -> Self;
+    /// Drags the group whose first space is `first` out from here.
+    fn drags_group(self, group: GroupId, first: SpaceId, label: String) -> Self;
 }
 
 impl DragsSpace for Stateful<gpui::Div> {
     fn drags_space(self, space: SpaceId, label: String) -> Self {
-        self.on_drag(SpaceDrag { space, label }, |d, _, _, cx| {
+        drags(self, space, None, label)
+    }
+
+    fn drags_group(self, group: GroupId, first: SpaceId, label: String) -> Self {
+        drags(self, first, Some(group), label)
+    }
+}
+
+fn drags(
+    el: Stateful<gpui::Div>,
+    space: SpaceId,
+    group: Option<GroupId>,
+    label: String,
+) -> Stateful<gpui::Div> {
+    el.on_drag(
+        SpaceDrag {
+            space,
+            group,
+            label,
+        },
+        |d, _, _, cx| {
             cx.new(|_| SpaceDrag {
                 space: d.space,
+                group: d.group,
                 label: d.label.clone(),
             })
-        })
-    }
+        },
+    )
 }
 
 /// Records an element's bounds while a space is dragged.
@@ -108,6 +136,17 @@ pub(super) fn track_row<E: InteractiveElement>(
 ) -> E {
     track(el, cx, move |d, b| {
         d.rows.insert(space, b);
+    })
+}
+
+/// Records a group's card.
+pub(super) fn track_card<E: InteractiveElement>(
+    el: E,
+    group: GroupId,
+    cx: &mut Context<Workspace>,
+) -> E {
+    track(el, cx, move |d, b| {
+        d.cards.insert(group, b);
     })
 }
 
@@ -183,12 +222,17 @@ impl Workspace {
         ev: &DragMoveEvent<SpaceDrag>,
         cx: &mut Context<Self>,
     ) {
-        let id = ev.drag(cx).space;
+        let drag = ev.drag(cx);
+        let (id, group) = (drag.space, drag.group);
         let p = ev.event.position;
-        let target = self.space_target(id, p);
+        let target = match group {
+            Some(g) => self.group_target(g, p),
+            None => self.space_target(id, p),
+        };
         let d = &mut self.space_drop;
-        if d.dragging != Some(id) || d.target != target {
+        if d.dragging != Some(id) || d.group != group || d.target != target {
             d.dragging = Some(id);
+            d.group = group;
             d.target = target;
             cx.notify();
         }
@@ -225,16 +269,15 @@ impl Workspace {
             return None;
         }
         let spaces = &self.model.spaces;
-        let index = spaces
-            .iter()
-            .position(|s| {
-                d.rows
-                    .get(&s.id)
-                    .is_some_and(|b| p.y < b.origin.y + b.size.height / 2.)
-            })
-            .unwrap_or(spaces.len());
+        let group = self.card_at(p);
+        let mut index = self.list_index(p);
+        // Onto a folded card, it goes last in that group.
+        if let Some(g) = group.filter(|g| self.collapsed.contains(&g.0)) {
+            index = spaces.iter().rposition(|s| s.group == Some(g))? + 1;
+        }
         let own = spaces.iter().position(|s| s.id == id)?;
-        (index != own && index != own + 1).then_some(Target::List(index))
+        let moves = index != own && index != own + 1;
+        (moves || group != spaces[own].group).then_some(Target::List(index, group))
     }
 
     pub(super) fn space_drop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -242,7 +285,12 @@ impl Workspace {
         if let (Some(id), Some(target)) = (d.dragging, d.target) {
             match target {
                 Target::Window(at) => self.model.drop_in_window(id, at),
-                Target::List(index) => self.model.move_space(id, index),
+                Target::List(index, group) => self.model.place_space(id, index, group),
+                Target::Group(index) => {
+                    if let Some(g) = d.group {
+                        self.model.move_group(g, index)
+                    }
+                }
             }
         }
         self.focus_current(window, cx);
@@ -250,10 +298,27 @@ impl Workspace {
 
     /// The space being dragged, if any.
     pub(super) fn dragged_space(&self, cx: &App) -> Option<SpaceId> {
-        if cx.has_active_drag() {
+        if cx.has_active_drag() && self.space_drop.group.is_none() {
             self.space_drop.dragging
         } else {
             None
+        }
+    }
+
+    /// The group being dragged, if any.
+    pub(super) fn dragged_group(&self, cx: &App) -> Option<GroupId> {
+        if cx.has_active_drag() {
+            self.space_drop.group
+        } else {
+            None
+        }
+    }
+
+    /// The group a dragged space would join.
+    pub(super) fn drop_group(&self, cx: &App) -> Option<GroupId> {
+        match self.space_drop.target {
+            Some(Target::List(_, group)) if cx.has_active_drag() => group,
+            _ => None,
         }
     }
 
@@ -281,18 +346,8 @@ impl Workspace {
                     .reduce(|a, b| a.union(&b))?;
                 (half(all, side), false)
             }
-            Target::List(index) => {
-                let side = d.sidebar?;
-                let y = match self.model.spaces.get(index).and_then(|s| d.rows.get(&s.id)) {
-                    Some(b) => b.origin.y - px(4.),
-                    None => d.rows.values().map(|b| b.bottom()).max()? + px(3.),
-                };
-                let b = Bounds::new(
-                    gpui::point(side.origin.x + px(8.), y),
-                    gpui::size(side.size.width - px(16.), px(2.)),
-                );
-                (b, true)
-            }
+            Target::List(index, group) => (self.drop_line(index, group)?, true),
+            Target::Group(index) => (self.drop_line(index, None)?, true),
         };
         let el = div()
             .absolute()

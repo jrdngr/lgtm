@@ -1,8 +1,10 @@
 //! Spaces hold a tree of splits, and a split holds tabs. A layout is a saved tree of slots, each
 //! empty or showing one space; the window shows one layout at a time. A space can be in any
-//! number of layouts, but in at most one slot of each.
+//! number of layouts, but in at most one slot of each. Spaces can be put in named groups, which
+//! the sidebar draws as cards and which load into the shown layout.
 
 mod edge;
+mod groups;
 mod ids;
 mod layouts;
 pub mod legacy;
@@ -14,7 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-pub use ids::{LayoutId, SlotId, SpaceId, SplitId, Tab, TermId};
+pub use ids::{GroupId, LayoutId, SlotId, SpaceId, SplitId, Tab, TermId};
 pub use moves::{Side, WindowDrop};
 pub use tree::{Axis, Dir, Keyed, Rect, Spot, Tree};
 
@@ -47,6 +49,16 @@ pub struct Space {
     /// Agents can't change it.
     #[serde(default)]
     pub locked: bool,
+    /// The group it's in. A group's spaces are next to each other in the sidebar list.
+    #[serde(default)]
+    pub group: Option<GroupId>,
+}
+
+/// Spaces kept together in the sidebar.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Group {
+    pub id: GroupId,
+    pub name: String,
 }
 
 /// A place in a layout for one space.
@@ -181,6 +193,8 @@ pub struct Place {
 pub struct Model {
     /// Every space, in sidebar order.
     pub spaces: Vec<Space>,
+    #[serde(default)]
+    pub groups: Vec<Group>,
     pub layouts: Vec<Layout>,
     /// The shown layout.
     pub active: usize,
@@ -203,6 +217,7 @@ impl Model {
     pub fn new() -> (Self, TermId) {
         let mut model = Model {
             spaces: vec![],
+            groups: vec![],
             layouts: vec![],
             active: 0,
             next: 1,
@@ -270,6 +285,7 @@ impl Model {
             splits: Tree::Leaf(split),
             zoom: None,
             locked: false,
+            group: None,
         };
         let id = space.id;
         self.spaces.push(space);
@@ -495,6 +511,7 @@ impl Model {
             return;
         };
         self.spaces.remove(i);
+        self.tidy_groups();
         for layout in &mut self.layouts {
             if let Some(slot) = layout.slot_of(id) {
                 layout.slots.find_mut(slot).expect("slot").space = None;
@@ -536,8 +553,9 @@ impl Model {
     }
 
     /// Whether a loaded model holds together: every tree is well formed, everything focused
-    /// exists, every id is unique and every id but a terminal's is below the next one handed out, no layout shows a space
-    /// twice or one that doesn't exist, and there's at most one Messages tab.
+    /// exists, every id is unique and every id but a terminal's is below the next one handed
+    /// out, every space's group exists, no layout shows a space twice or one that doesn't
+    /// exist, and there's at most one Messages tab.
     pub fn is_valid(&self) -> bool {
         if self.active >= self.layouts.len() || self.spaces.is_empty() {
             return false;
@@ -551,11 +569,16 @@ impl Model {
                 messages == 1
             }
         };
-        let mut seen: [HashSet<u64>; 4] = Default::default();
+        let mut seen: [HashSet<u64>; 5] = Default::default();
+        let groups_ok = self
+            .groups
+            .iter()
+            .all(|g| g.id.0 < self.next && seen[4].insert(g.id.0));
         let spaces_ok = self.spaces.iter().all(|s| {
             s.id.0 < self.next
                 && seen[0].insert(s.id.0)
                 && s.color < COLORS
+                && s.group.is_none_or(|g| seen[4].contains(&g.0))
                 && s.splits.well_formed()
                 && s.splits.contains(s.focus)
                 && s.splits.leaves().into_iter().all(|sp| {
@@ -565,7 +588,8 @@ impl Model {
                         && sp.tabs.iter().all(&mut tab_ok)
                 })
         });
-        spaces_ok
+        groups_ok
+            && spaces_ok
             && self.layouts.iter().all(|l| {
                 let mut shown = HashSet::new();
                 l.id.0 < self.next
