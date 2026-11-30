@@ -12,7 +12,7 @@ This program may or may not be safe to run. Use it at your own risk.
 
 ![lgtm reviewing a change in lgterm, next to Claude Code getting a message from another agent](docs/screenshots/lgterm.png)
 
-- `lgtm`: code review in the terminal. Review commits and PRs, leave comments for your agents, edit with a built-in Helix-style editor, resolve conflicts.
+- `lgtm`: code review in the terminal. Review commits and PRs, leave comments for your agents, edit with a built-in Helix-style editor, resolve conflicts, track issues.
 - `lgterm`: a macOS terminal multiplexer for coding agents. Spaces, splits, tabs and saved layouts, agent statuses in the sidebar, and agents that start, message and close each other.
 
 ## Requirements
@@ -20,7 +20,7 @@ This program may or may not be safe to run. Use it at your own risk.
 - [jj](https://github.com/jj-vcs/jj) 0.46 or newer: `brew install jj`
 - [gh](https://cli.github.com), signed in, for pull requests: `brew install gh && gh auth login`
 
-Only jj is required. lgterm also runs Codex and Pi.
+lgtm also reviews git repos. lgterm also runs Codex and Pi.
 
 To build them you also need Rust 1.99 or newer, Zig 0.17, [just](https://github.com/casey/just), and the Xcode command line tools.
 
@@ -37,11 +37,14 @@ just go
 ## Use
 
 ```sh
-lgtm                    # revisions and files
-lgtm -r <revset>        # review a revset
-lgtm --pr <number>      # review a pull request
-lgtm <file>[:line]      # edit a file
-lgtm resolve [<file>]   # resolve conflicts
+lgtm                        # editor
+lgtm <file>[:line]          # edit a file
+lgtm <folder>               # files in a folder
+lgtm review                 # review the working copy
+lgtm review -r <revset>     # review a revset
+lgtm review --pr <number>   # review a pull request
+lgtm resolve [<file>]       # resolve conflicts
+lgtm issues                 # issues
 ```
 
 `?` lists the keys anywhere in `lgtm`. In lgterm, agents learn the `lgterm` command from `lgterm guide`, and Claude Code gets a skill that points to it.
