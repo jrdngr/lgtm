@@ -171,6 +171,7 @@ impl Workspace {
                 }
             }
             (For::Layout(id), Item::Delete) => self.confirm_delete_layout(id, window, cx),
+            (For::Space(id, _), Item::Delete) => self.confirm_delete_space(id, window, cx),
             (For::Space(id, _), Item::NewGroup) => {
                 if let Some(g) = self.model.new_group(id)
                     && !self.sidebar_icons()
@@ -281,6 +282,10 @@ impl Workspace {
                 items.push(named(Item::NewGroup, "New group", ""));
                 if self.model.find_space(id).is_some_and(|s| s.group.is_some()) {
                     items.push(named(Item::RemoveFromGroup, "Remove from group", ""));
+                }
+                if self.model.spaces.len() > 1 {
+                    items.push(named(Item::Separator, "", ""));
+                    items.push(named(Item::Delete, "Delete", ""));
                 }
                 items
             }

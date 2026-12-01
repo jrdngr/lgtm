@@ -1,4 +1,4 @@
-//! Asking before deleting a layout or restarting into an update: a question, Cancel, and the
+//! Asking before deleting a layout or a space, or restarting into an update: a question, Cancel, and the
 //! action's button. Return confirms, Escape cancels.
 
 use gpui::{
@@ -8,7 +8,7 @@ use gpui::{
 
 use super::Workspace;
 use super::overlay::{Overlay, backdrop};
-use crate::model::LayoutId;
+use crate::model::{LayoutId, SpaceId};
 use crate::theme;
 
 pub struct Confirm {
@@ -19,6 +19,7 @@ pub struct Confirm {
 
 pub enum Ask {
     DeleteLayout(LayoutId),
+    DeleteSpace(SpaceId),
     Restart,
 }
 
@@ -38,6 +39,37 @@ impl Workspace {
         });
     }
 
+    pub(super) fn confirm_delete_space(
+        &mut self,
+        space: SpaceId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_overlay(window, cx, |focus, _blur| {
+            Overlay::Confirm(Confirm {
+                focus,
+                _blur,
+                what: Ask::DeleteSpace(space),
+            })
+        });
+    }
+
+    /// Closes every terminal in `space`, which drops the space. Never the last space.
+    fn delete_space(&mut self, space: SpaceId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model.spaces.len() < 2 {
+            return;
+        }
+        let tabs: Vec<_> = self
+            .model
+            .find_space(space)
+            .map(|s| s.tabs().collect())
+            .unwrap_or_default();
+        for tab in tabs {
+            self.close(tab, window, cx);
+        }
+        self.focus_current(window, cx);
+    }
+
     pub(super) fn confirm_restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_overlay(window, cx, |focus, _blur| {
             Overlay::Confirm(Confirm {
@@ -54,6 +86,7 @@ impl Workspace {
         };
         match c.what {
             Ask::DeleteLayout(layout) => self.apply(window, cx, |m| m.delete_layout(layout)),
+            Ask::DeleteSpace(space) => self.delete_space(space, window, cx),
             Ask::Restart => self.restart(cx),
         }
     }
@@ -80,6 +113,14 @@ impl Workspace {
                     theme::DANGER,
                 )
             }
+            Ask::DeleteSpace(space) => (
+                format!(
+                    "Delete “{}”?",
+                    self.space_label(self.model.find_space(space)?)
+                ),
+                "Delete",
+                theme::DANGER,
+            ),
             Ask::Restart => (
                 "Restart lgterm to update?".to_owned(),
                 "Restart",
