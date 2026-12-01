@@ -54,6 +54,8 @@ pub enum Action {
     ToggleSidebar,
     /// Wrap long lines, or not.
     ToggleWrap,
+    /// Color indents, or not.
+    ToggleRainbow,
     /// Open the file in a pane to the right, or below.
     Split {
         right: bool,
@@ -418,6 +420,7 @@ impl Keys {
             Cmd::Sidebar => return Action::Sidebar,
             Cmd::ToggleSidebar => return Action::ToggleSidebar,
             Cmd::ToggleWrap => return Action::ToggleWrap,
+            Cmd::ToggleRainbow => return Action::ToggleRainbow,
             Cmd::Split { right } => return Action::Split { right },
             Cmd::Divider { right } => return Action::Divider { right },
             Cmd::Command => return Action::Command,

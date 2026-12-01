@@ -80,6 +80,8 @@ pub enum Cmd {
     ToggleSidebar,
     /// Wrap long lines at the view's edge, or not.
     ToggleWrap,
+    /// Color each level of an indent, or not.
+    ToggleRainbow,
     /// Open the file in a pane to the right, or below.
     Split {
         right: bool,
@@ -306,6 +308,7 @@ pub const BINDS: &[Bind] = &[
     b("space e", Sidebar, Both, "file tree"),
     b("space b", ToggleSidebar, Both, "toggle file tree"),
     b("space w", ToggleWrap, Both, "toggle word wrap"),
+    b("space i", ToggleRainbow, Both, "toggle indent colors"),
     b("space m r", Cmd::Mode(Mode::Review), Both, "review"),
     b("space m i", Cmd::Mode(Mode::Issues), Both, "issues"),
     b("space a", SendToAgent, Both, "send to agent"),

@@ -6,6 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use super::click::TextRow;
+use super::rainbow;
 use super::{Editor, Open};
 use crate::edit::buffer::Buffer;
 use crate::edit::gutter::{self, Mark};
@@ -217,6 +218,7 @@ impl Editor {
     }
 
     fn draw_text(&mut self, c: &mut Canvas, body: Rect) {
+        rainbow::set(self.rainbow);
         self.height = body.height as usize;
         self.rows.clear();
         let mode = self.keys.mode;
@@ -516,10 +518,12 @@ fn paint_line(
             c.put(x, y, s, style);
         }
     };
+    let rainbow = rainbow::line(b, text);
     for (k, ch) in text.chars().enumerate() {
         let i = start + k;
         let w = if ch == '\t' { TAB } else { 1 };
         let fg = colors.get(k).copied().unwrap_or(FG);
+        let level = rainbow.as_ref().and_then(|r| r.at(col, k));
         if cursor(i)
             && block.is_none()
             && let Some((x, y)) = at(col)
@@ -532,9 +536,22 @@ fn paint_line(
             match_style(fg)
         } else if selected(i) {
             theme::fg(fg).bg(SEL)
+        } else if let Some(paint) = level {
+            paint.style()
         } else {
             theme::fg(fg).bg(BG)
         };
+        let plain = !(cursor(i) || selected(i) || matched(i));
+        if let Some(r) = rainbow.as_ref().filter(|_| plain && level.is_some()) {
+            // A tab's cells can be in different levels.
+            for n in 0..w {
+                if let Some(paint) = r.at(col + n, k) {
+                    cell(c, col + n, " ", paint.style());
+                }
+            }
+            col += w;
+            continue;
+        }
         if ch == '\t' {
             // The cursor's block takes the tab's first cell, not its whole width.
             let rest = if block.is_some() && cursor(i) {

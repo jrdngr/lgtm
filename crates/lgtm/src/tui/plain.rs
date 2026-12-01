@@ -27,6 +27,7 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
     e.files = settings.files;
     e.files_width = settings.editor_files_width;
     e.wrap = settings.editor_wrap;
+    e.rainbow = settings.editor_rainbow;
     e.render_markdown = settings.render_markdown;
     {
         let (root, tx) = (root.clone(), tx.clone());
@@ -117,10 +118,12 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                             if e.files != settings.files
                                 || e.files_width != settings.editor_files_width
                                 || e.wrap != settings.editor_wrap
+                                || e.rainbow != settings.editor_rainbow
                                 || e.render_markdown != settings.render_markdown
                             {
                                 settings.files = e.files;
                                 settings.editor_wrap = e.wrap;
+                                settings.editor_rainbow = e.rainbow;
                                 settings.render_markdown = e.render_markdown;
                                 settings.editor_files_width = e.files_width;
                                 settings::save(&settings);
