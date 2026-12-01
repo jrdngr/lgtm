@@ -47,6 +47,9 @@ pub struct Open {
     /// The first line and column in view.
     top: usize,
     left: usize,
+    /// The wheel scrolled the view away from the cursor, keeping the selection. The view
+    /// follows the cursor again on the next key.
+    loose: bool,
     /// Highlight segments per line, and the buffer version they're for.
     colors: Option<(u64, Vec<Vec<Segment>>)>,
     folds: Folds,
@@ -73,6 +76,7 @@ impl Open {
             buf,
             top: 0,
             left: 0,
+            loose: false,
             colors: None,
             folds: Folds::default(),
             base: None,
@@ -375,7 +379,8 @@ impl Editor {
 
     /// A click in the sidebar opens a file or a folder, and the wheel scrolls it. Over the
     /// text the wheel scrolls the view three lines a notch, and the cursor with it, as the
-    /// review does, and a click or a drag moves the cursor or selects.
+    /// review does, unless there's a selection to keep. A click or a drag moves the cursor or
+    /// selects, and an Alt-click stretches the selection.
     pub fn mouse(&mut self, ev: ratatui::crossterm::event::MouseEvent) {
         use ratatui::crossterm::event::{
             KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind,
@@ -402,9 +407,25 @@ impl Editor {
             let (code, by) = match ev.kind {
                 MouseEventKind::ScrollDown => (KeyCode::Down, 3),
                 MouseEventKind::ScrollUp => (KeyCode::Up, -3),
-                kind => return self.text_mouse(kind, ev.column, ev.row),
+                kind => {
+                    let extend = ev.modifiers.contains(KeyModifiers::ALT);
+                    return self.text_mouse(kind, ev.column, ev.row, extend);
+                }
             };
             self.scroll_view(by);
+            // A selection stays put while the view moves over the text.
+            let keep = self.keys.mode == Mode::Select
+                || self.drag_from.is_some()
+                || self
+                    .open
+                    .get(self.cur)
+                    .is_some_and(|o| o.buf.sel.anchor != o.buf.sel.head);
+            if keep {
+                if let Some(o) = self.open.get_mut(self.cur) {
+                    o.loose = true;
+                }
+                return;
+            }
             for _ in 0..3 {
                 self.key(KeyEvent::new(code, KeyModifiers::NONE));
             }
@@ -750,6 +771,9 @@ impl Editor {
 
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
         self.notice = None;
+        if let Some(o) = self.open.get_mut(self.cur) {
+            o.loose = false;
+        }
         if self.finder.is_none() && !self.in_sidebar && self.command_key(&key) {
             return Outcome::None;
         }
@@ -956,6 +980,46 @@ mod tests {
         assert_eq!(e.open[0].top, 6);
         e.mouse(wheel(MouseEventKind::ScrollUp));
         assert_eq!(e.open[0].top, 3);
+    }
+
+    #[test]
+    fn the_wheel_keeps_a_selection_and_alt_click_stretches_it() {
+        use ratatui::buffer::Buffer as Screen;
+        use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        use ratatui::layout::Rect;
+        let (_dir, mut e) = editor_on(&"xy\n".repeat(20));
+        e.files = false;
+        let area = Rect::new(0, 0, 30, 6);
+        let draw = |e: &mut Editor| {
+            e.draw(
+                &mut crate::tui::paint::Canvas::new(&mut Screen::empty(area), area),
+                area,
+            )
+        };
+        let mouse = |e: &mut Editor, kind, row, modifiers| {
+            e.mouse(MouseEvent {
+                kind,
+                column: 7,
+                row,
+                modifiers,
+            })
+        };
+        draw(&mut e);
+        press(&mut e, "x");
+        let sel = e.current().unwrap().sel;
+        for _ in 0..2 {
+            mouse(&mut e, MouseEventKind::ScrollDown, 1, KeyModifiers::NONE);
+            draw(&mut e);
+        }
+        let top = e.open[0].top;
+        assert!(top > 0);
+        assert_eq!(e.current().unwrap().sel, sel);
+        let down = MouseEventKind::Down(MouseButton::Left);
+        mouse(&mut e, down, 1, KeyModifiers::ALT);
+        let b = e.current().unwrap();
+        assert_eq!((b.sel.anchor, b.line_of(b.sel.head)), (sel.anchor, top + 1));
+        press(&mut e, "j");
+        assert!(!e.open[0].loose);
     }
 
     #[test]

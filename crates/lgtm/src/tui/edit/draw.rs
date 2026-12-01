@@ -244,7 +244,9 @@ impl Editor {
         let width = body.right().saturating_sub(code_x) as usize;
         let wrap = self.wrap;
         self.text_width = width;
-        open.scroll(&visible, body.height as usize, width, wrap);
+        if !open.loose {
+            open.scroll(&visible, body.height as usize, width, wrap);
+        }
         let first = visible.partition_point(|&l| l < open.top);
         let left = open.left;
         let b = &open.buf;

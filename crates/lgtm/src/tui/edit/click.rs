@@ -50,17 +50,21 @@ impl Editor {
         to.0
     }
 
-    /// Clicks and drags over the text.
-    pub(super) fn text_mouse(&mut self, kind: MouseEventKind, x: u16, y: u16) {
+    /// Clicks and drags over the text. With `extend`, a click stretches the selection to it.
+    pub(super) fn text_mouse(&mut self, kind: MouseEventKind, x: u16, y: u16, extend: bool) {
         let Some(at) = self.char_at_cell(x, y) else {
             return;
         };
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.in_sidebar = false;
-                self.drag_from = Some(at);
+                if extend && self.keys.mode == Mode::Insert {
+                    self.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+                }
                 let b = &mut self.open[self.cur].buf;
-                b.sel = Sel::point(at);
+                let from = if extend { b.sel.anchor } else { at };
+                self.drag_from = Some(from);
+                b.sel = Sel::new(from, at);
                 b.column = None;
             }
             MouseEventKind::Drag(MouseButton::Left) => {
