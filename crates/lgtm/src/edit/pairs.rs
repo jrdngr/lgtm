@@ -43,19 +43,9 @@ pub fn typed(b: &Buffer, at: usize, c: char) -> Typed {
 }
 
 /// Whether `at`'s line already has a quote `c` without its partner, which the one typed
-/// closes or opens. Quotes after a backslash don't count.
+/// closes or opens.
 fn unpaired_quote(b: &Buffer, at: usize, c: char) -> bool {
-    let line = b.line_of(at);
-    let text = b.slice(b.line_start(line), b.line_end(line));
-    let mut count = 0usize;
-    let mut escaped = false;
-    for ch in text.chars() {
-        if ch == c && !escaped {
-            count += 1;
-        }
-        escaped = ch == '\\' && !escaped;
-    }
-    !count.is_multiple_of(2)
+    !quotes(b, at, c).len().is_multiple_of(2)
 }
 
 /// Whether the gap `at` sits between an empty pair, which backspace takes out whole.
@@ -93,9 +83,39 @@ pub fn closer_indent(b: &Buffer, at: usize, c: char) -> Option<String> {
 /// The farthest a bracket's match is looked for, in chars.
 const MATCH_REACH: usize = 20_000;
 
-/// The bracket that pairs with the one at `at`, if it's one.
+/// The quotes `c` on `at`'s line that open or close a string, by char index: not after a
+/// backslash, and for `'` not between two word chars, as in "don't". Rust's `'` is
+/// lifetimes and chars, so it has none.
+fn quotes(b: &Buffer, at: usize, c: char) -> Vec<usize> {
+    if c == '\'' && b.name.ends_with(".rs") {
+        return vec![];
+    }
+    let line = b.line_of(at);
+    let start = b.line_start(line);
+    let text: Vec<char> = b.slice(start, b.line_end(line)).chars().collect();
+    let word = |i: Option<&char>| i.is_some_and(|ch| ch.is_alphanumeric() || *ch == '_');
+    let mut out = vec![];
+    let mut escaped = false;
+    for (i, ch) in text.iter().enumerate() {
+        let apostrophe =
+            c == '\'' && word(i.checked_sub(1).and_then(|p| text.get(p))) && word(text.get(i + 1));
+        if *ch == c && !escaped && !apostrophe {
+            out.push(start + i);
+        }
+        escaped = *ch == '\\' && !escaped;
+    }
+    out
+}
+
+/// The bracket or quote that pairs with the one at `at`, if it's one. Quotes pair up in
+/// order along their line.
 pub fn matching(b: &Buffer, at: usize) -> Option<usize> {
     let c = b.char(at)?;
+    if matches!(c, '"' | '\'' | '`') {
+        let quotes = quotes(b, at, c);
+        let k = quotes.iter().position(|&q| q == at)?;
+        return quotes.get(k ^ 1).copied();
+    }
     let (open, close) = match c {
         '(' | ')' | '[' | ']' | '{' | '}' => pair(c),
         _ => return None,
@@ -147,6 +167,17 @@ mod tests {
         assert_eq!(matching(&b, 13), Some(14));
         assert_eq!(matching(&b, 0), None);
         assert_eq!(matching(&buffer("((a)"), 0), None);
+    }
+
+    #[test]
+    fn quotes_match_in_order_along_their_line() {
+        let b = buffer(r#"f("a", "b\"c") // don't"#);
+        assert_eq!(matching(&b, 2), Some(4));
+        assert_eq!(matching(&b, 4), Some(2));
+        assert_eq!(matching(&b, 7), Some(12));
+        assert_eq!(matching(&b, 10), None);
+        assert_eq!(matching(&b, 21), None);
+        assert_eq!(matching(&buffer("say \"hi"), 4), None);
     }
 
     #[test]
