@@ -1,7 +1,8 @@
 //! Edits on a buffer's selection. Each is one undo step; the caller checkpoints first.
 
 use super::buffer::{Buffer, Sel};
-use super::motion::indent_unit;
+use super::motion::{self, indent_unit};
+use super::wrap::TAB;
 
 /// Yanked text, and whether it's whole lines, which paste as lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -102,23 +103,35 @@ pub fn indent(b: &mut Buffer, more: bool) {
     let (anchor, head) = (spot(b, b.sel.anchor), spot(b, b.sel.head));
     let (first, last) = (b.line_of(b.sel.from()), b.line_of(b.sel.to()));
     let mut by = vec![0isize; last + 1 - first];
+    let width = unit.chars().count();
     for line in first..=last {
         let start = b.line_start(line);
-        if more {
-            if b.line_end(line) > start {
-                b.insert(start, &unit);
-                by[line - first] = unit.chars().count() as isize;
-            }
-        } else {
-            let indent = b.indent(line);
-            let take = if indent.starts_with('\t') {
-                1
-            } else {
-                indent.chars().take(4).take_while(|c| *c == ' ').count()
-            };
-            b.remove(start, start + take);
-            by[line - first] = -(take as isize);
+        if b.line_end(line) == start {
+            continue;
         }
+        let indent = b.indent(line);
+        let have = indent.chars().count();
+        let to = if unit == "\t" {
+            let tabs = indent.chars().filter(|c| *c == '\t').count();
+            let tabs = if more {
+                tabs + 1
+            } else {
+                tabs.saturating_sub(1)
+            };
+            "\t".repeat(tabs)
+        } else {
+            // To the next or previous multiple of the unit, so odd indents line up.
+            let w = motion::indent_width(&indent, TAB);
+            let w = if more {
+                w / width * width + width
+            } else {
+                w.saturating_sub(1) / width * width
+            };
+            " ".repeat(w)
+        };
+        b.remove(start, start + have);
+        b.insert(start, &to);
+        by[line - first] = to.chars().count() as isize - have as isize;
     }
     let place = |(line, col): (usize, usize)| {
         let col = (col as isize + by[line - first]).max(0) as usize;

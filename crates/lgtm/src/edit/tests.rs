@@ -1,5 +1,6 @@
 use super::fold;
 use super::keys::{Keys, View};
+use super::motion;
 use super::spec::{buffer_named, check, keys, marked};
 
 /// Key cases for the modal editor, by group: start, keys, expected.
@@ -216,4 +217,14 @@ fn enter_after_a_closed_line_keeps_its_indent() {
         run_rs("    f(x)[;]\n", "a<ret>y<esc>"),
         "    f(x);\n    [y]\n"
     );
+}
+
+#[test]
+fn the_indent_unit_follows_the_file_else_its_language() {
+    let ts = |text: &str| motion::indent_unit(&buffer_named(text, "t.ts"));
+    assert_eq!(ts("a {\n  b {\n    c\n  }\n}\n"), "  ");
+    assert_eq!(ts("a\n"), "  ");
+    assert_eq!(ts("a {\n    b\n}\n"), "    ");
+    assert_eq!(motion::indent_unit(&buffer_named("a\n", "t.rs")), "    ");
+    assert_eq!(motion::indent_unit(&buffer_named("a\n\tb\n", "t.go")), "\t");
 }

@@ -149,5 +149,13 @@
   ],
   "a closer at a line's start lines up with its opener": [
     ["if x {\n        [a]", "I}<esc>", "if x {\n[}]a"]
+  ],
+  "indent stops and blank lines": [
+    ["  [a]", ">", "    [a]"],
+    ["      [a]", "<lt>", "    [a]"],
+    ["[a]b", "a<tab>x<esc>", "a   [x]b"],
+    ["      [a]", "i<bs>x<esc>", "    [x]a"],
+    ["  a[b]", "a<ret><ret>c<esc>", "  ab\n\n  [c]"],
+    ["  a[b]\nc", "o<esc>", "  ab\n[\n]c"]
   ]
 }

@@ -50,6 +50,9 @@ impl Keys {
         match key.code {
             KeyCode::Esc => {
                 super::keys::renumber(b);
+                if let Some(start) = indent::clear_blank(b, b.line_of(b.sel.head)) {
+                    b.sel = Sel::point(start);
+                }
                 let at = b.sel.head;
                 b.drop_empty_checkpoint();
                 self.mode = Mode::Normal;
@@ -67,7 +70,7 @@ impl Keys {
             }
             KeyCode::Char(c) if !ctrl => self.type_char(b, at, c),
             KeyCode::Tab => {
-                let tab = motion::indent_unit(b);
+                let tab = indent::tab(b, at);
                 b.insert(at, &tab);
                 b.sel = Sel::point(at + tab.chars().count());
             }
@@ -81,8 +84,9 @@ impl Keys {
                 b.sel = Sel::point(at - 1);
             }
             KeyCode::Backspace if at > 0 => {
-                b.remove(at - 1, at);
-                b.sel = Sel::point(at - 1);
+                let to = indent::backspace_to(b, at);
+                b.remove(to, at);
+                b.sel = Sel::point(to);
             }
             KeyCode::Delete if at < b.len() => b.remove(at, at + 1),
             KeyCode::Left => b.sel = Sel::point(at.saturating_sub(1)),

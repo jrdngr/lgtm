@@ -126,13 +126,54 @@ pub fn word_back_from(b: &Buffer, at: usize) -> usize {
     i
 }
 
-/// One level of indent: a tab when the file indents with tabs, else four spaces.
+/// One level of indent: a tab when the file indents with tabs, else the step its space
+/// indents most often grow by, else the language's usual width.
 pub fn indent_unit(b: &Buffer) -> String {
-    let tabs = (0..=b.last_line())
-        .map(|l| b.indent(l))
-        .find(|i| !i.is_empty())
-        .is_some_and(|i| i.starts_with('\t'));
-    if tabs { "\t".into() } else { "    ".into() }
+    let mut steps = [0usize; 9];
+    let mut last = None;
+    for line in 0..=b.last_line() {
+        let indent = b.indent(line);
+        if indent.starts_with('\t') {
+            return "\t".into();
+        }
+        if b.line_end(line) == b.line_start(line) + indent.chars().count() {
+            continue;
+        }
+        let width = indent.chars().count();
+        if let Some(prev) = last
+            && width > prev
+            && width - prev < steps.len()
+        {
+            steps[width - prev] += 1;
+        }
+        last = Some(width);
+    }
+    let found = [2, 4, 8, 3]
+        .into_iter()
+        .filter(|&w| steps[w] > 0)
+        .max_by_key(|&w| (steps[w], usize::from(w == 4)));
+    " ".repeat(found.unwrap_or_else(|| default_width(&b.name)))
+}
+
+/// The indent width a language's code usually has.
+fn default_width(name: &str) -> usize {
+    let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
+    match ext {
+        "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "json" | "yaml" | "yml" | "html" | "css"
+        | "scss" | "md" | "roc" | "nix" | "rb" | "lua" => 2,
+        _ => 4,
+    }
+}
+
+/// The display width of an indent: tabs to the next multiple of `tab`.
+pub fn indent_width(indent: &str, tab: usize) -> usize {
+    indent.chars().fold(0, |w, c| {
+        if c == '\t' {
+            w / tab * tab + tab
+        } else {
+            w + 1
+        }
+    })
 }
 
 /// What a char counts as, for word motions.
