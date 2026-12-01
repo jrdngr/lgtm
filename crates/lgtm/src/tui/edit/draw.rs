@@ -536,8 +536,14 @@ fn paint_line(
             theme::fg(fg).bg(BG)
         };
         if ch == '\t' {
+            // The cursor's block takes the tab's first cell, not its whole width.
+            let rest = if block.is_some() && cursor(i) {
+                theme::fg(fg).bg(if selected(i) { SEL } else { BG })
+            } else {
+                style
+            };
             for n in 0..w {
-                cell(c, col + n, " ", style);
+                cell(c, col + n, " ", if n == 0 { style } else { rest });
             }
         } else {
             cell(c, col, &ch.to_string(), style);
