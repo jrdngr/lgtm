@@ -18,9 +18,9 @@ use crate::tui::theme::{
 };
 
 /// A kept side's label row.
-const RAISE: Color = rgb(0x2a2a2b);
+const RAISE: Color = rgb(0x0b3d49);
 /// A side key's badge when the side isn't kept.
-const KEY_BG: Color = rgb(0x3a3a3a);
+const KEY_BG: Color = rgb(0x1b4b56);
 /// Words a side changed.
 const TINT: Color = rgb(0x24452c);
 /// The bar beside a resolved conflict.

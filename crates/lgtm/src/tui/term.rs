@@ -25,7 +25,7 @@ impl Term {
         let _ = execute!(stdout(), EnableMouseCapture, EnableBracketedPaste);
         // The cursor shows only in insert mode, as a blinking bar in the text's color.
         let _ = execute!(stdout(), SetCursorStyle::BlinkingBar);
-        print!("\x1b]12;#d4d4d4\x07");
+        print!("\x1b]12;#839496\x07");
         Self {
             terminal,
             enhanced: enhance(),

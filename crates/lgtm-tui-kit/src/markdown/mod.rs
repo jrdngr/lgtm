@@ -16,7 +16,7 @@ use crate::theme::{BG, SEL};
 use render::Line;
 
 /// Inline code's color: the highlighter's for strings.
-pub const CODE: ratatui::style::Color = crate::theme::rgb(0xce9178);
+pub const CODE: ratatui::style::Color = crate::theme::rgb(0x2aa198);
 
 /// The widest the text gets, for lines that read well.
 const MAX_WIDTH: usize = 100;
