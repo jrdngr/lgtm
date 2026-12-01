@@ -69,6 +69,7 @@ impl TermView {
             return;
         }
         self.last_key = Some(std::time::Instant::now());
+        self.blink.restart();
         if let Some(draft) = keys::drafts(k) {
             self.draft = draft;
             if draft || k.key != "enter" {

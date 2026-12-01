@@ -3,12 +3,16 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::buffer::{Buffer, Sel};
+use super::comment;
 use super::fold::Fold;
 use super::keymap::{self, Cmd, Found, Pick};
 use super::markdown;
 use super::motion;
 use super::objects;
 use super::ops::{self, Register};
+
+/// The biggest count a command takes.
+const MAX_COUNT: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -101,6 +105,10 @@ pub struct Keys {
     grown: Vec<Sel>,
     /// Whether commands that change the text do nothing.
     read_only: bool,
+    /// The count typed before a command, like the 3 in `3j`.
+    count: Option<usize>,
+    /// How many times a command waiting for a char runs once it comes.
+    times: usize,
 }
 
 impl Keys {
@@ -120,7 +128,27 @@ impl Keys {
 
     /// Whether a key is still to come: part of a binding, or a command's char.
     pub fn waiting(&self) -> bool {
-        !self.pending.is_empty() || self.awaiting.is_some()
+        !self.pending.is_empty() || self.awaiting.is_some() || self.count.is_some()
+    }
+
+    /// Takes a digit toward a count. A count can't start with 0.
+    fn count_digit(&mut self, key: &KeyEvent) -> bool {
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let digit = match key.code {
+            KeyCode::Char(c) if plain && self.pending.is_empty() => c.to_digit(10),
+            _ => None,
+        };
+        match digit {
+            Some(0) if self.count.is_none() => false,
+            Some(d) => {
+                let n = self.count.unwrap_or(0).saturating_mul(10) + d as usize;
+                self.count = Some(n.min(MAX_COUNT));
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn press(&mut self, b: &mut Buffer, key: KeyEvent, view: View) -> Action {
@@ -136,7 +164,11 @@ impl Keys {
                 _ => Action::None,
             };
         }
+        if self.count_digit(&key) {
+            return Action::None;
+        }
         let Some(name) = keymap::name(&key) else {
+            self.count = None;
             return Action::None;
         };
         self.pending.push(name);
@@ -145,12 +177,13 @@ impl Keys {
             Found::Partial => Action::None,
             Found::None => {
                 self.pending.clear();
+                self.count = None;
                 Action::None
             }
             Found::Run(cmd) => {
                 self.pending.clear();
                 let version = b.version;
-                let action = self.run(b, cmd, view);
+                let action = self.run_counted(b, cmd, view);
                 if self.mode != Mode::Insert
                     && b.version != version
                     && !matches!(cmd, Cmd::Undo | Cmd::Redo)
@@ -218,6 +251,35 @@ impl Keys {
         b.checkpoint();
         if self.select() {
             self.mode = Mode::Normal;
+        }
+    }
+
+    /// Runs `cmd` as many times as the count says: to that line for `gg`, and as one undo
+    /// step when it edits.
+    fn run_counted(&mut self, b: &mut Buffer, cmd: Cmd, view: View) -> Action {
+        let count = self.count.take();
+        self.times = count.unwrap_or(1);
+        match (cmd, count) {
+            (Cmd::FileStart, Some(n)) => {
+                let line = (n - 1).min(b.last_line());
+                self.go(b, b.line_start(line));
+                Action::None
+            }
+            (_, Some(n)) if cmd.repeats() => {
+                let mark = b.undo_len();
+                let mut action = Action::None;
+                for _ in 0..n {
+                    action = self.run(b, cmd, view);
+                    if action != Action::None {
+                        break;
+                    }
+                }
+                if cmd.edits() && !matches!(cmd, Cmd::Undo | Cmd::Redo) {
+                    b.merge_undo(mark);
+                }
+                action
+            }
+            _ => self.run(b, cmd, view),
         }
     }
 
@@ -366,6 +428,14 @@ impl Keys {
             Cmd::ToggleCheck => {
                 self.markdown(b, markdown::toggle_check);
             }
+            Cmd::ToggleComment => {
+                self.edit(b);
+                if !comment::toggle(b) {
+                    b.drop_empty_checkpoint();
+                    return Action::Notice("no comments in this language".into());
+                }
+                b.drop_empty_checkpoint();
+            }
             Cmd::Delete | Cmd::Yank | Cmd::ToggleCase | Cmd::SearchSelection => {}
         }
         Action::None
@@ -375,7 +445,14 @@ impl Keys {
     fn finish(&mut self, b: &mut Buffer, wait: Await, c: char) -> Action {
         match wait {
             Await::Find { forward, till } => {
-                if let Some(to) = motion::find_char(b, b.sel.head, c, forward, till) {
+                let mut to = None;
+                for _ in 0..self.times {
+                    match motion::find_char(b, to.unwrap_or(b.sel.head), c, forward, till) {
+                        Some(next) => to = Some(next),
+                        None => break,
+                    }
+                }
+                if let Some(to) = to {
                     self.take(b, (b.sel.head, to));
                 }
             }

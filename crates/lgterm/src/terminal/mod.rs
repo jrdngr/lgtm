@@ -1,6 +1,7 @@
 //! One terminal: a shell on a pty, parsed by Ghostty, painted by GPUI.
 
 mod autoscroll;
+mod blink;
 mod boxes;
 mod find;
 mod frame;
@@ -118,6 +119,7 @@ pub struct TermView {
     /// line or pick from a menu; the agent's own word that it took the prompt does.
     unsent: bool,
     last_key: Option<Instant>,
+    blink: blink::Blink,
     lines: LineCache,
 }
 
@@ -195,6 +197,7 @@ impl TermView {
                 draft: false,
                 unsent: false,
                 last_key: None,
+                blink: blink::Blink::default(),
                 lines: LineCache::default(),
             }
         }))
@@ -414,12 +417,15 @@ impl TermView {
         let origin = bounds.origin + gpui::point(px(theme::TERM_PAD_X), px(theme::TERM_PAD_Y));
         self.grid = Some((origin, cell));
         let frame = self.snap.get_mut().frame(&self.vt).ok()?;
+        let focused = self.focus.is_focused(window);
+        let blinks = focused && frame.cursor.as_ref().is_some_and(|c| c.blink);
         let grid = Grid {
             origin,
             cell,
             font,
             font_size,
-            focused: self.focus.is_focused(window),
+            focused,
+            blink_on: blinks && self.blink.on(cx),
             lines: self.lines.clone(),
         };
         Some((frame, grid))
@@ -455,6 +461,7 @@ impl TermView {
         self.draft = true;
         self.unsent = true;
         self.last_key = Some(Instant::now());
+        self.blink.restart();
         self.paste_text(text, cx);
     }
 

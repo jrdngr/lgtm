@@ -44,6 +44,7 @@ const EDIT: &[(&str, &str)] = &[
     ("u U", "undo, redo"),
     ("m s", "add surround"),
     ("m d  m r", "delete, replace surround"),
+    ("space c", "toggle comment"),
 ];
 
 const FILES: &[(&str, &str)] = &[

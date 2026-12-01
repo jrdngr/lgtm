@@ -516,7 +516,11 @@ impl App {
                 let outcome = self.drawer.push_plan(plan);
                 self.drawer_outcome(outcome);
             }
-            Msg::Written(paths) => self.buffers.written(&paths),
+            Msg::Written(paths) => {
+                if self.buffers.written(&paths) {
+                    self.loader.files(&self.root);
+                }
+            }
             Msg::Changed => {
                 self.buffers.bases_stale();
                 self.reload();

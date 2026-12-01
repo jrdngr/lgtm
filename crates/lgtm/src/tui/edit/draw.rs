@@ -11,12 +11,13 @@ use crate::edit::buffer::Buffer;
 use crate::edit::gutter::{self, Mark};
 use crate::edit::keymap::{self, Pick};
 use crate::edit::keys::Mode;
+use crate::edit::pairs;
 use crate::edit::wrap::{column, place, row_starts};
 use crate::tui::flow::Piece;
 use crate::tui::keybar::Hint;
 use crate::tui::paint::Canvas;
 use crate::tui::theme::{
-    self, ACCENT, AMBER, BG, CYAN, FAINT, FG, GREEN, HAIR, MUTED, PANEL, RED, SEL,
+    self, ACCENT, AMBER, BG, CYAN, FAINT, FG, GREEN, HAIR, MATCH, MUTED, PANEL, RED, SEL,
 };
 use crate::tui::width;
 
@@ -419,6 +420,33 @@ fn draw_fold(c: &mut Canvas, b: &Buffer, end: usize, x0: u16, y: u16, col: usize
     }
 }
 
+/// A bracket matching the one at the cursor: bold on a faint tint.
+fn match_style(fg: Color) -> Style {
+    theme::fg(fg)
+        .bg(MATCH)
+        .add_modifier(ratatui::style::Modifier::BOLD)
+}
+
+/// The bracket at the cursor and its match, kept while the text and cursor stay put, since
+/// every line drawn asks.
+fn cursor_pair(b: &Buffer, mode: Mode) -> Option<(usize, usize)> {
+    type Key = (std::path::PathBuf, u64, usize, bool);
+    type Last = Option<(Key, Option<(usize, usize)>)>;
+    thread_local! {
+        static LAST: std::cell::RefCell<Last> = const { std::cell::RefCell::new(None) };
+    }
+    let insert = mode == Mode::Insert;
+    let key = (b.path.clone(), b.version, b.sel.head, insert);
+    LAST.with_borrow_mut(|last| match last {
+        Some((k, pair)) if *k == key => *pair,
+        _ => {
+            let pair = pairs::cursor_pair(b, insert);
+            *last = Some((key, pair));
+            pair
+        }
+    })
+}
+
 /// Draws a line of text. Returns the column after it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_line(
@@ -474,6 +502,8 @@ fn paint_line(
     let colors = char_colors(text, segs);
     let selected = |i: usize| mode != Mode::Insert && i >= b.sel.from() && i <= b.sel.to();
     let cursor = |i: usize| i == b.sel.head;
+    let pair = cursor_pair(b, mode);
+    let matched = |i: usize| pair.is_some_and(|(a, m)| i == m || (mode == Mode::Insert && i == a));
     // Insert mode shows the terminal's bar before the char instead of a block on it.
     let block = match mode {
         Mode::Normal => Some(theme::fg(BG).bg(FG)),
@@ -498,6 +528,8 @@ fn paint_line(
         }
         let style = if let Some(block) = block.filter(|_| cursor(i)) {
             block
+        } else if matched(i) {
+            match_style(fg)
         } else if selected(i) {
             theme::fg(fg).bg(SEL)
         } else {

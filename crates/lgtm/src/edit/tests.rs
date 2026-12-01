@@ -166,3 +166,54 @@ fn markdown_shift_tab_writes_a_footnote_and_goes_back_to_its_reference() {
 fn markdown_deleting_an_item_renumbers_the_list() {
     assert_eq!(md("a.md", "1. a\n2. b\n3. c\n", 5, "xd").0, "1. a\n2. c\n");
 }
+
+fn run_py(start: &str, spec: &str) -> String {
+    super::spec::run_in(buffer_named(start, "t.py"), spec)
+}
+
+#[test]
+fn space_c_comments_lines_at_their_least_indent_and_back() {
+    let src = "fn a() {\n    [if x {\n        y();\n    }]\n}\n";
+    let on = "fn a() {\n    [// if x {\n    //     y();\n    // }]\n}\n";
+    assert_eq!(run_rs(src, "<space>c"), on);
+    assert_eq!(run_rs(on, "<space>c"), src);
+    assert_eq!(run_py("[x] = 1\n", "<space>c"), "# [x] = 1\n");
+}
+
+#[test]
+fn space_c_skips_blank_lines_and_mixed_lines_comment_all() {
+    let src = "[// a\n\nb]\n";
+    assert_eq!(run_rs(src, "<space>c"), "[// // a\n\n// b]\n");
+}
+
+#[test]
+fn enter_inside_a_pair_puts_the_closer_on_its_own_line() {
+    let src = "fn a() [{]}\n";
+    assert_eq!(run_rs(src, "a<ret>x<esc>"), "fn a() {\n    [x]\n}\n");
+    assert_eq!(
+        run_rs("    f([x])\n", "i<ret>y<esc>"),
+        "    f(\n        [y]x)\n"
+    );
+}
+
+#[test]
+fn a_typed_bracket_and_enter_indent_the_next_line() {
+    let src = "fn a() [{]\n";
+    assert_eq!(run_rs(src, "ox<esc>"), "fn a() {\n    [x]\n");
+    assert_eq!(
+        run_py("def a()[:]\n", "a<ret>x<esc>"),
+        "def a():\n    [x]\n"
+    );
+    assert_eq!(
+        run_rs("    f([x]);\n", "a<ret>y<esc>"),
+        "    f(x\n        [y]\n    );\n"
+    );
+}
+
+#[test]
+fn enter_after_a_closed_line_keeps_its_indent() {
+    assert_eq!(
+        run_rs("    f(x)[;]\n", "a<ret>y<esc>"),
+        "    f(x);\n    [y]\n"
+    );
+}

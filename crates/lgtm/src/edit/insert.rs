@@ -3,8 +3,10 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::buffer::{Buffer, Sel};
+use super::indent;
 use super::keys::{Keys, Mode};
 use super::motion;
+use super::pairs::{self, Typed};
 
 impl Keys {
     pub(super) fn enter_insert(&mut self, b: &mut Buffer, at: usize) {
@@ -18,7 +20,8 @@ impl Keys {
         self.mode = Mode::Insert;
     }
 
-    /// Opens a line below or above the selection's, with its indent, to type into.
+    /// Opens a line below or above the selection's to type into: with its indent, and one more
+    /// below a line that opens a bracket.
     pub(super) fn open_line(&mut self, b: &mut Buffer, below: bool) {
         b.checkpoint();
         let line = if below {
@@ -26,12 +29,13 @@ impl Keys {
         } else {
             b.line_of(b.sel.from())
         };
-        let indent = b.indent(line);
         let at = if below {
             let end = b.line_end(line);
+            let indent = indent::line_break(b, end).0;
             b.insert(end, &format!("\n{indent}"));
             end + 1 + indent.chars().count()
         } else {
+            let indent = b.indent(line);
             let start = b.line_start(line);
             b.insert(start, &format!("{indent}\n"));
             start + indent.chars().count()
@@ -61,10 +65,7 @@ impl Keys {
                 b.remove(from, at);
                 b.sel = Sel::point(from);
             }
-            KeyCode::Char(c) if !ctrl => {
-                b.insert(at, &c.to_string());
-                b.sel = Sel::point(at + 1);
-            }
+            KeyCode::Char(c) if !ctrl => self.type_char(b, at, c),
             KeyCode::Tab => {
                 let tab = motion::indent_unit(b);
                 b.insert(at, &tab);
@@ -74,13 +75,10 @@ impl Keys {
             KeyCode::BackTab => {
                 self.markdown(b, super::markdown::smart);
             }
-            KeyCode::Enter => {
-                let indent = b.indent(b.line_of(at));
-                // Not more indent than the cursor is into the line.
-                let into = at - b.line_start(b.line_of(at));
-                let indent: String = indent.chars().take(into).collect();
-                b.insert(at, &format!("\n{indent}"));
-                b.sel = Sel::point(at + 1 + indent.chars().count());
+            KeyCode::Enter => b.sel = Sel::point(indent::break_line(b, at)),
+            KeyCode::Backspace if at > 0 && pairs::empty_pair(b, at) => {
+                b.remove(at - 1, at + 1);
+                b.sel = Sel::point(at - 1);
             }
             KeyCode::Backspace if at > 0 => {
                 b.remove(at - 1, at);
@@ -101,5 +99,30 @@ impl Keys {
             _ => {}
         }
         b.column = None;
+    }
+
+    /// Types `c` at the gap `at`, with its closer when it opens a pair, over the same closer
+    /// when that's next, and with a closer that starts a line lined up with its opener.
+    fn type_char(&mut self, b: &mut Buffer, at: usize, c: char) {
+        match pairs::typed(b, at, c) {
+            Typed::Skip => b.sel = Sel::point(at + 1),
+            Typed::Pair(close) => {
+                b.insert(at, &format!("{c}{close}"));
+                b.sel = Sel::point(at + 1);
+            }
+            Typed::Plain => {
+                let start = b.line_start(b.line_of(at));
+                let at = match pairs::closer_indent(b, at, c) {
+                    Some(indent) => {
+                        b.remove(start, at);
+                        b.insert(start, &indent);
+                        start + indent.chars().count()
+                    }
+                    None => at,
+                };
+                b.insert(at, &c.to_string());
+                b.sel = Sel::point(at + 1);
+            }
+        }
     }
 }

@@ -160,6 +160,16 @@ impl Buffer {
         }
     }
 
+    /// How many undo steps there are, for `merge_undo`.
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Makes the undo steps added after there were `len` into one.
+    pub fn merge_undo(&mut self, len: usize) {
+        self.undo.truncate(len + 1);
+    }
+
     pub fn undo(&mut self) -> bool {
         self.step(true)
     }

@@ -50,6 +50,8 @@ pub struct Cursor {
     pub y: u16,
     pub shape: CursorShape,
     pub color: u32,
+    /// The program asked for a blinking cursor.
+    pub blink: bool,
 }
 
 #[derive(Clone)]
@@ -173,6 +175,7 @@ impl Snapshotter {
                 _ => CursorShape::Block,
             },
             color: colors.cursor.map_or(theme::TERM_FG, hex),
+            blink: c.blinking,
         });
         snap.set_dirty(Dirty::Clean)?;
         Ok(Frame {

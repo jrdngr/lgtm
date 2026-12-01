@@ -1,6 +1,7 @@
 //! Tree-sitter: languages, highlighting, and symbol ranges.
 
 mod conflict;
+pub mod editing;
 mod items;
 mod langs;
 pub mod nodes;

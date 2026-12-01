@@ -19,6 +19,8 @@ pub struct Grid {
     pub font: Font,
     pub font_size: Pixels,
     pub focused: bool,
+    /// A blinking cursor is in the shown half of its blink.
+    pub blink_on: bool,
     pub lines: LineCache,
 }
 
@@ -240,6 +242,9 @@ impl Grid {
         let color = color(c.color);
         if !self.focused {
             window.paint_quad(outline(cell, color, gpui::BorderStyle::Solid));
+            return;
+        }
+        if c.blink && !self.blink_on {
             return;
         }
         match c.shape {

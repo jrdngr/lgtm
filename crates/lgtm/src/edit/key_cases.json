@@ -117,5 +117,34 @@
     ["{x {y} [z]}", "mi{", "{[x {y} z]}"],
     ["s = \"a [b]\"", "mi\"", "s = \"[a b]\""],
     ["s = 'a[b]'", "ma'", "s = ['ab']"]
+  ],
+  "a count runs a motion that many times": [
+    ["[a]\nb\nc\nd", "3j", "a\nb\nc\n[d]"],
+    ["[a] b c d", "2w", "a [b ]c d"],
+    ["[a]-b-c-d", "3f-", "[a-b-c-]d"],
+    ["[a]\nb\nc", "2x", "[a\nb\n]c"],
+    ["[a]\nb\nc\nd", "12j", "a\nb\nc\n[d]"]
+  ],
+  "a count before gg goes to that line": [
+    ["[a]\nb\nc", "3gg", "a\nb\n[c]"],
+    ["a\nb\n[c]", "1gg", "[a]\nb\nc"],
+    ["[a]\nb", "9gg", "a\n[b]"]
+  ],
+  "a counted edit undoes in one step": [
+    ["[a]", "3>", "            [a]"],
+    ["[a]", "3>u", "[a]"]
+  ],
+  "brackets and quotes type in pairs": [
+    ["[a]", "a(<esc>", "a[(])"],
+    ["|", "i(x)<esc>", "(x[)]"],
+    ["|", "i\"x\"<esc>", "\"x[\"]"],
+    ["|", "idon't<esc>", "don'[t]"],
+    ["|", "ia(b<esc>", "a([b])"],
+    ["|", "i(<bs><esc>", ""],
+    ["|", "i[x<esc>", "[[x]]"],
+    ["[a]b", "i(<esc>", "[(]ab"]
+  ],
+  "a closer at a line's start lines up with its opener": [
+    ["if x {\n        [a]", "I}<esc>", "if x {\n[}]a"]
   ]
 }

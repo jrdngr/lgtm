@@ -161,6 +161,27 @@ impl FileTree {
         }
     }
 
+    /// Whether writes to `paths` made or took away files or folders the listing doesn't know
+    /// of, so it needs reading again.
+    pub fn stale(&self, paths: &[String]) -> bool {
+        let Some(root) = self.root.as_ref().filter(|_| self.loaded) else {
+            return false;
+        };
+        paths.iter().any(|path| {
+            let known = self.paths.binary_search(path).is_ok() || self.dirs.contains(path);
+            let on_disk = root.join(path);
+            if on_disk.is_dir() {
+                !known
+                    && !self
+                        .paths
+                        .iter()
+                        .any(|p| p.starts_with(&format!("{path}/")))
+            } else {
+                known != on_disk.exists()
+            }
+        })
+    }
+
     /// Adds the file `path` when it isn't listed, as one just saved.
     pub fn add(&mut self, path: &str) {
         if std::path::Path::new(path).is_absolute() || self.paths.iter().any(|p| p == path) {
@@ -787,6 +808,25 @@ mod tests {
         press(&mut t, KeyCode::Down);
         assert_eq!(t.selected(), Some("src/main.tsx"));
         assert!(matches!(press(&mut t, KeyCode::Enter), Outcome::Open(p) if p == "src/main.tsx"));
+    }
+
+    #[test]
+    fn files_made_or_removed_outside_make_the_listing_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(dir.path().join("src/a.rs"), "").unwrap();
+        let mut t = FileTree::default();
+        t.set_listing(Listing {
+            root: dir.path().to_path_buf(),
+            files: vec!["src/a.rs".into(), "gone.rs".into()],
+            ..Listing::default()
+        });
+        assert!(!t.stale(&["src/a.rs".into(), "src".into()]));
+        assert!(t.stale(&["gone.rs".into()]));
+        std::fs::write(dir.path().join("src/new.rs"), "").unwrap();
+        assert!(t.stale(&["src/new.rs".into()]));
+        std::fs::create_dir(dir.path().join("empty")).unwrap();
+        assert!(t.stale(&["empty".into()]));
     }
 
     #[test]

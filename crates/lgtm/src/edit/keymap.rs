@@ -96,6 +96,8 @@ pub enum Cmd {
     ToggleCheck,
     /// Shows a markdown file rendered, or its text again.
     Preview,
+    /// Comments the selection's lines out, or back in.
+    ToggleComment,
 }
 
 impl Cmd {
@@ -125,6 +127,32 @@ impl Cmd {
                 | Redo
                 | Smart
                 | ToggleCheck
+                | ToggleComment
+        )
+    }
+
+    /// Whether a count before it runs it that many times.
+    pub fn repeats(self) -> bool {
+        matches!(
+            self,
+            Left | Right
+                | Down
+                | Up
+                | HalfDown
+                | HalfUp
+                | NextWord(_)
+                | WordEnd(_)
+                | PrevWord(_)
+                | SelectLine
+                | PasteAfter
+                | PasteBefore
+                | Indent
+                | Outdent
+                | Join
+                | Undo
+                | Redo
+                | SearchNext
+                | SearchPrev
         )
     }
 }
@@ -281,6 +309,7 @@ pub const BINDS: &[Bind] = &[
     b("space m r", Cmd::Mode(Mode::Review), Both, "review"),
     b("space m i", Cmd::Mode(Mode::Issues), Both, "issues"),
     b("space a", SendToAgent, Both, "send to agent"),
+    b("space c", ToggleComment, Both, "toggle comment"),
     b("space x", ToggleCheck, Both, "toggle checkbox"),
     b("space p", Preview, Both, "markdown preview"),
     b("S-tab", Smart, Both, "markdown table cell, footnote"),

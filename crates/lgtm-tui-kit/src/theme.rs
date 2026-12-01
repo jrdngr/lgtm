@@ -31,6 +31,8 @@ pub const UNIQUE: Color = rgb(0xc586c0);
 pub const ADD: Color = tint((46, 160, 67), 15);
 pub const DEL: Color = tint((248, 81, 73), 15);
 pub const SEL: Color = tint((79, 140, 201), 28);
+/// Behind a bracket matching the one at the cursor.
+pub const MATCH: Color = tint((212, 212, 212), 18);
 /// Behind a comment for the agent.
 pub const THREAD: Color = tint((57, 197, 207), 10);
 pub const NOTE: Color = tint((79, 140, 201), 12);
