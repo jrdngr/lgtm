@@ -33,12 +33,29 @@ pub fn typed(b: &Buffer, at: usize, c: char) -> Typed {
         _ if quote
             && open_after
             && !prev.is_some_and(|p| p.is_alphanumeric() || p == '_' || p == c)
-            && !(c == '\'' && b.name.ends_with(".rs")) =>
+            && !(c == '\'' && b.name.ends_with(".rs"))
+            && !unpaired_quote(b, at, c) =>
         {
             Typed::Pair(c)
         }
         _ => Typed::Plain,
     }
+}
+
+/// Whether `at`'s line already has a quote `c` without its partner, which the one typed
+/// closes or opens. Quotes after a backslash don't count.
+fn unpaired_quote(b: &Buffer, at: usize, c: char) -> bool {
+    let line = b.line_of(at);
+    let text = b.slice(b.line_start(line), b.line_end(line));
+    let mut count = 0usize;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if ch == c && !escaped {
+            count += 1;
+        }
+        escaped = ch == '\\' && !escaped;
+    }
+    !count.is_multiple_of(2)
 }
 
 /// Whether the gap `at` sits between an empty pair, which backspace takes out whole.

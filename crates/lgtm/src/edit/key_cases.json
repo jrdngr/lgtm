@@ -142,7 +142,10 @@
     ["|", "ia(b<esc>", "a([b])"],
     ["|", "i(<bs><esc>", ""],
     ["|", "i[x<esc>", "[[x]]"],
-    ["[a]b", "i(<esc>", "[(]ab"]
+    ["[a]b", "i(<esc>", "[(]ab"],
+    ["s = \"ab[c]", "a\"<esc>", "s = \"abc[\"]"],
+    ["[a]bc\"", "i\"<esc>", "[\"]abc\""],
+    ["s = \"a\\\"[b]", "a \"<esc>", "s = \"a\\\"b [\"]"]
   ],
   "a closer at a line's start lines up with its opener": [
     ["if x {\n        [a]", "I}<esc>", "if x {\n[}]a"]
