@@ -25,8 +25,9 @@ pub struct Settings {
     pub files_left: bool,
     /// Whether the editor wraps long lines.
     pub editor_wrap: bool,
-    /// Whether the editor colors indents.
-    pub editor_rainbow: bool,
+    /// Whether the editor shows indent guides.
+    #[serde(alias = "editor_rainbow")]
+    pub editor_guides: bool,
     /// Whether markdown files open rendered, as the last one was left.
     pub render_markdown: bool,
     /// The issues folder last picked for each repo, by the repo's root.
@@ -47,7 +48,7 @@ impl Default for Settings {
             editor_files_width: None,
             files_left: false,
             editor_wrap: false,
-            editor_rainbow: false,
+            editor_guides: false,
             render_markdown: false,
             issues_folders: BTreeMap::new(),
         }

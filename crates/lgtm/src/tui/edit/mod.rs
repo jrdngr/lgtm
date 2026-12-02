@@ -7,10 +7,10 @@ mod command;
 mod complete;
 pub(crate) mod draw;
 mod finder;
+mod guides;
 pub mod help;
 mod popup;
 mod problems;
-mod rainbow;
 mod split;
 
 pub use split::FLAG as SPLIT_FLAG;
@@ -164,8 +164,8 @@ pub struct Editor {
     divider: width::Divider,
     /// Whether long lines wrap at the view's edge.
     pub wrap: bool,
-    /// Whether each level of an indent has its own color.
-    pub rainbow: bool,
+    /// Whether indent guides show.
+    pub guides_on: bool,
     /// Whether markdown files open rendered: as the last one was left.
     pub render_markdown: bool,
     /// The sidebar's width as last drawn, 0 when hidden.
@@ -207,7 +207,7 @@ impl Editor {
             files_width: None,
             divider: width::Divider::Off,
             wrap: false,
-            rainbow: false,
+            guides_on: false,
             render_markdown: false,
             sidebar_width: 0,
             rows: vec![],
@@ -942,7 +942,7 @@ impl Editor {
                 self.in_sidebar = false;
             }
             Action::ToggleWrap => self.wrap = !self.wrap,
-            Action::ToggleRainbow => self.rainbow = !self.rainbow,
+            Action::ToggleGuides => self.guides_on = !self.guides_on,
             Action::Split { right } => self.split(None, right),
             Action::Divider { right } => {
                 self.move_divider(if right { width::STEP } else { -width::STEP })

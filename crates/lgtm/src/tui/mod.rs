@@ -160,7 +160,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
     app.buffers.files = app.settings.files;
     app.buffers.files_width = app.settings.editor_files_width;
     app.buffers.wrap = app.settings.editor_wrap;
-    app.buffers.rainbow = app.settings.editor_rainbow;
+    app.buffers.guides_on = app.settings.editor_guides;
     app.buffers.render_markdown = app.settings.render_markdown;
     app.drawer.picker.git = app.loader.is_git();
     app.buffers.set_heat_on(app.settings.heat);
@@ -600,12 +600,12 @@ impl App {
                 || self.buffers.files_width != self.settings.editor_files_width
                 || self.buffers.heat_on() != self.settings.heat
                 || self.buffers.wrap != self.settings.editor_wrap
-                || self.buffers.rainbow != self.settings.editor_rainbow
+                || self.buffers.guides_on != self.settings.editor_guides
                 || self.buffers.render_markdown != self.settings.render_markdown
             {
                 self.settings.files = self.buffers.files;
                 self.settings.editor_wrap = self.buffers.wrap;
-                self.settings.editor_rainbow = self.buffers.rainbow;
+                self.settings.editor_guides = self.buffers.guides_on;
                 self.settings.render_markdown = self.buffers.render_markdown;
                 self.settings.editor_files_width = self.buffers.files_width;
                 self.settings.heat = self.buffers.heat_on();

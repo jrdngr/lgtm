@@ -80,7 +80,7 @@ const FOLDS: &[(&str, &str)] = &[
 const MORE: &[(&str, &str)] = &[
     ("space m r  space m i", "review, issues"),
     ("space w", "word wrap"),
-    ("space i", "indent colors"),
+    ("space i", "indent guides"),
     ("space a", "send to agent"),
     ("space p", "markdown preview"),
     ("space x", "toggle checkbox"),

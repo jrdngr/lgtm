@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use super::click::TextRow;
-use super::rainbow;
+use super::guides;
 use super::{Editor, Open};
 use crate::edit::buffer::Buffer;
 use crate::edit::gutter::{self, Mark};
@@ -224,7 +224,7 @@ impl Editor {
     }
 
     fn draw_text(&mut self, c: &mut Canvas, body: Rect) {
-        rainbow::set(self.rainbow);
+        guides::set(self.guides_on);
         self.height = body.height as usize;
         self.rows.clear();
         let mode = self.keys.mode;
@@ -527,12 +527,11 @@ fn paint_line(
             c.put(x, y, s, style);
         }
     };
-    let rainbow = rainbow::line(b, text);
+    let guides = guides::line(b, line);
     for (k, ch) in text.chars().enumerate() {
         let i = start + k;
         let w = if ch == '\t' { TAB } else { 1 };
         let fg = colors.get(k).copied().unwrap_or(FG);
-        let level = rainbow.as_ref().and_then(|r| r.at(col, k));
         if cursor(i)
             && block.is_none()
             && let Some((x, y)) = at(col)
@@ -545,18 +544,14 @@ fn paint_line(
             match_style(fg)
         } else if selected(i) {
             theme::fg(fg).bg(SEL)
-        } else if let Some(paint) = level {
-            paint.style()
         } else {
             theme::fg(fg).bg(BG)
         };
         let plain = !(cursor(i) || selected(i) || matched(i));
-        if let Some(r) = rainbow.as_ref().filter(|_| plain && level.is_some()) {
-            // A tab's cells can be in different levels.
+        if let Some(g) = guides.as_ref().filter(|g| plain && k < g.chars) {
             for n in 0..w {
-                if let Some(paint) = r.at(col + n, k) {
-                    cell(c, col + n, " ", paint.style());
-                }
+                let (s, style) = g.at(col + n).map_or((" ", style), |st| (guides::GUIDE, st));
+                cell(c, col + n, s, style);
             }
             col += w;
             continue;
@@ -589,6 +584,15 @@ fn paint_line(
         }
     } else if selected(eol) && eol < b.len() {
         cell(c, col, " ", theme::fg(FG).bg(SEL));
+    }
+    // A blank line carries the guides of the lines around it.
+    if let Some(g) = guides.as_ref().filter(|_| text.trim().is_empty()) {
+        let busy = |n: usize| n == col && (cursor(eol) || selected(eol));
+        for n in text.chars().count().max(col)..g.width {
+            if let Some(style) = g.at(n).filter(|_| !busy(n)) {
+                cell(c, n, guides::GUIDE, style);
+            }
+        }
     }
     col
 }
