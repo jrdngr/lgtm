@@ -67,7 +67,9 @@ fn indent_of(b: &Buffer, line: usize) -> Option<(usize, usize)> {
     let (start, end) = (b.line_start(line), b.line_end(line));
     let indent = b.indent(line);
     let chars = indent.chars().count();
-    (start + chars < end).then(|| (chars, motion::indent_width(&indent, TAB)))
+    // Only spaces, or a CRLF line's `\r`, is blank.
+    let rest = b.slice(start + chars, end);
+    (!rest.is_empty() && rest != "\r").then(|| (chars, motion::indent_width(&indent, TAB)))
 }
 
 /// The columns guides reach on `line`: its indent's width, or for a blank line the smaller
@@ -95,7 +97,7 @@ pub fn line(b: &Buffer, line: usize) -> Option<Line> {
     let unit_cols = if unit == 0 { TAB } else { unit };
     let (chars, width, error) = match indent_of(b, line) {
         Some((chars, w)) => (chars, w, unit != 0 && !w.is_multiple_of(unit)),
-        None => (0, reach(b, line), false),
+        None => (b.indent(line).chars().count(), reach(b, line), false),
     };
     if width == 0 {
         return None;
@@ -143,6 +145,9 @@ mod tests {
         let b = buffer_named("a\n  b\n    c\n\n    d\n   e\n", "t.ts");
         assert_eq!(cols(&b, 2), [0, 2]);
         assert_eq!(cols(&b, 3), [0, 2]);
+        let spaces = buffer_named("a\n  b\n    c\n      \n    d\n", "t.ts");
+        assert_eq!(cols(&spaces, 3), [0, 2]);
+        assert_eq!(line(&spaces, 3).unwrap().chars, 6);
         assert!(line(&b, 0).is_none());
         assert!(line(&b, 5).unwrap().error);
         set(false);

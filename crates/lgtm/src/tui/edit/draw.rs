@@ -588,7 +588,7 @@ fn paint_line(
     // A blank line carries the guides of the lines around it.
     if let Some(g) = guides.as_ref().filter(|_| text.trim().is_empty()) {
         let busy = |n: usize| n == col && (cursor(eol) || selected(eol));
-        for n in text.chars().count().max(col)..g.width {
+        for n in col..g.width {
             if let Some(style) = g.at(n).filter(|_| !busy(n)) {
                 cell(c, n, guides::GUIDE, style);
             }
