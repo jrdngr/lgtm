@@ -7,13 +7,13 @@ mod table;
 mod wrap;
 
 pub use inline::spans as inline;
+pub use render::{Line, Run, render};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 
 use crate::paint::Canvas;
 use crate::theme::{BG, SEL};
-use render::Line;
 
 /// Inline code's color: the highlighter's for strings.
 pub const CODE: ratatui::style::Color = crate::theme::rgb(0xce9178);

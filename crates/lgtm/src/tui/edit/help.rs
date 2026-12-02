@@ -59,6 +59,17 @@ const FILES: &[(&str, &str)] = &[
     (":", "command"),
 ];
 
+const CODE: &[(&str, &str)] = &[
+    ("g d", "definition"),
+    ("g y", "type definition"),
+    ("g i", "implementation"),
+    ("g r", "references"),
+    ("space k", "hover"),
+    ("space d", "problems"),
+    ("] d  [ d", "next, previous problem"),
+    ("C-x", "complete, in insert mode"),
+];
+
 const FOLDS: &[(&str, &str)] = &[
     ("z z", "toggle"),
     ("z c  z o", "close, open"),
@@ -101,6 +112,7 @@ pub fn groups() -> Vec<Group> {
         Group::new("Search", SEARCH),
         Group::new("Edit", EDIT),
         Group::new("Files", FILES),
+        Group::new("Code", CODE),
         Group::new("Folds", FOLDS),
         Group::new("More", MORE),
     ]
@@ -140,7 +152,7 @@ mod tests {
             let n = shown.iter().filter(|s| *s == b.keys).count();
             assert_eq!(n, 1, "{} shows {n} times", b.keys);
         }
-        for s in shown.iter().filter(|s| *s != "C-o") {
+        for s in shown.iter().filter(|s| *s != "C-o" && *s != "C-x") {
             assert!(BINDS.iter().any(|b| b.keys == s), "{s} isn't bound");
         }
     }

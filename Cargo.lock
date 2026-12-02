@@ -3246,6 +3246,7 @@ dependencies = [
  "lgterm-proto",
  "lgtm-core",
  "lgtm-issues",
+ "lgtm-lsp",
  "lgtm-tui-kit",
  "notify",
  "pulldown-cmark",
@@ -3315,6 +3316,18 @@ dependencies = [
  "ratatui",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "lgtm-lsp"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "ropey",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.1.8+spec-1.1.0",
 ]
 
 [[package]]

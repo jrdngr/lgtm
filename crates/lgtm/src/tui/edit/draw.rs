@@ -66,12 +66,17 @@ impl Editor {
                     format!("{}:{}", line + 1, col + 1),
                     theme::fg(MUTED).bg(PANEL),
                 );
+                let mut right = self.code_status();
                 if self.open[self.cur].conflict {
                     let changed = Piece::new(2, "changed on disk", theme::fg(AMBER).bg(PANEL));
-                    vec![changed, at]
-                } else {
-                    vec![Piece { gap: 2, ..at }]
+                    right.push(changed);
                 }
+                match right.first_mut() {
+                    Some(first) => first.gap = 2,
+                    None => return (left, vec![Piece { gap: 2, ..at }]),
+                }
+                right.push(at);
+                right
             }
         };
         (left, right)
@@ -212,6 +217,7 @@ impl Editor {
     pub fn draw(&mut self, c: &mut Canvas, full: Rect) {
         let body = self.draw_sidebar(c, full);
         self.draw_text(c, body);
+        self.draw_popups(c, body);
         if let Some(f) = self.finder.as_mut() {
             f.draw(c, full);
         }
@@ -313,6 +319,7 @@ impl Editor {
                 y += 1;
             }
         }
+        self.draw_problems(c, body, body.x + 1, num_w);
     }
 }
 

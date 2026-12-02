@@ -64,6 +64,8 @@ pub enum Action {
     Divider {
         right: bool,
     },
+    /// Ask the language server.
+    Code(keymap::Code),
 }
 
 /// The screen around the buffer: its size, for keys that move by it, and the closed folds,
@@ -414,6 +416,7 @@ impl Keys {
             }
             Cmd::Pick(pick) => return Action::Pick(pick),
             Cmd::Preview => return Action::Preview,
+            Cmd::Code(code) => return Action::Code(code),
             Cmd::CycleFile { forward } => return Action::CycleFile { forward },
             Cmd::Mode(mode) => return Action::Mode(mode),
             Cmd::SendToAgent => return Action::SendToAgent,

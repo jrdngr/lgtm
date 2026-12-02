@@ -189,6 +189,7 @@ impl Editor {
         match o.buf.save() {
             Ok(()) => {
                 o.conflict = false;
+                self.servers.lsp.saved(&o.real);
                 let name = o.buf.name.clone();
                 self.sidebar.add(&name);
                 self.saved = true;

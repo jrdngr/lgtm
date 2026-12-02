@@ -396,6 +396,7 @@ impl App {
                 self.record_shown();
                 self.buffers.check_disk();
             }
+            self.buffers.tick();
             for name in self.buffers.take_base_requests() {
                 self.loader.base(name);
             }

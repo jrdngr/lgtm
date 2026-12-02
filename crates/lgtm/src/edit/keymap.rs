@@ -100,6 +100,8 @@ pub enum Cmd {
     Preview,
     /// Comments the selection's lines out, or back in.
     ToggleComment,
+    /// Asks the file's language server.
+    Code(Code),
 }
 
 impl Cmd {
@@ -159,6 +161,22 @@ impl Cmd {
     }
 }
 
+/// What the language server knows about the code at the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code {
+    Definition,
+    TypeDefinition,
+    Implementation,
+    References,
+    Hover,
+    /// The next problem, or the one before.
+    Problem {
+        forward: bool,
+    },
+    /// Every problem the servers found.
+    Problems,
+}
+
 /// The lists `space` opens to pick from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
@@ -166,6 +184,8 @@ pub enum Pick {
     OpenFiles,
     /// Lines of the repo's files that hold some text.
     Grep,
+    /// Places a language server found: references, or problems.
+    Found,
 }
 
 /// The modes a binding works in.
@@ -315,6 +335,24 @@ pub const BINDS: &[Bind] = &[
     b("space c", ToggleComment, Both, "toggle comment"),
     b("space x", ToggleCheck, Both, "toggle checkbox"),
     b("space p", Preview, Both, "markdown preview"),
+    b("g d", Code(Code::Definition), Both, "definition"),
+    b("g y", Code(Code::TypeDefinition), Both, "type definition"),
+    b("g i", Code(Code::Implementation), Both, "implementation"),
+    b("g r", Code(Code::References), Both, "references"),
+    b("space k", Code(Code::Hover), Both, "hover"),
+    b("space d", Code(Code::Problems), Both, "problems"),
+    b(
+        "] d",
+        Code(Code::Problem { forward: true }),
+        Both,
+        "next problem",
+    ),
+    b(
+        "[ d",
+        Code(Code::Problem { forward: false }),
+        Both,
+        "previous problem",
+    ),
     b("S-tab", Smart, Both, "markdown table cell, footnote"),
     b("C-w v", Split { right: true }, Both, "split to the right"),
     b("C-w s", Split { right: false }, Both, "split below"),

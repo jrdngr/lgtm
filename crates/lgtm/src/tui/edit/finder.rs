@@ -23,7 +23,11 @@ const MAX_FILE: u64 = 1 << 20;
 pub struct Item {
     pub path: String,
     pub line: Option<u32>,
-    text: String,
+    /// The char in the line, from 0, for a place found.
+    pub col: Option<usize>,
+    pub text: String,
+    /// The text's color, for a place found.
+    pub color: Option<ratatui::style::Color>,
     /// The chars of the path, or of the text in a search, that matched.
     hits: Vec<usize>,
     dirty: bool,
@@ -33,6 +37,8 @@ pub enum Outcome {
     None,
     Close,
     Open(String, u32),
+    /// A place found: its file, line and char, from 0.
+    Jump(String, usize, usize),
 }
 
 pub struct Finder {
@@ -46,6 +52,8 @@ pub struct Finder {
     /// The text of each file a search reads, by path.
     texts: HashMap<String, String>,
     items: Vec<Item>,
+    /// What a list of places found holds, unnarrowed.
+    found: Vec<Item>,
     sel: usize,
     top: usize,
 }
@@ -65,9 +73,18 @@ impl Finder {
             listed: None,
             texts,
             items: vec![],
+            found: vec![],
             sel: 0,
             top: 0,
         };
+        f.narrow();
+        f
+    }
+
+    /// A list of places found, in the workspace at `root`.
+    pub fn found(root: &Path, found: Vec<Item>) -> Self {
+        let mut f = Self::new(Pick::Found, root, vec![]);
+        f.found = found;
         f.narrow();
         f
     }
@@ -89,7 +106,7 @@ impl Finder {
 
     /// Takes in ignored files, or leaves them out again.
     fn toggle_ignored(&mut self) {
-        if self.kind == Pick::OpenFiles {
+        if matches!(self.kind, Pick::OpenFiles | Pick::Found) {
             return;
         }
         match self.listed.take() {
@@ -143,6 +160,14 @@ impl Finder {
                 .map(|((p, dirty), m)| item(p, None, String::new(), m.positions, *dirty))
                 .collect(),
             Pick::Grep => self.grep(),
+            Pick::Found => {
+                let at = |it: &Item| format!("{} {}", it.path, it.text);
+                let texts: Vec<String> = self.found.iter().map(at).collect();
+                fuzzy::rank(&self.query, self.found.iter().zip(&texts), |(_, t)| t)
+                    .into_iter()
+                    .map(|((it, _), _)| it.clone())
+                    .collect()
+            }
         };
     }
 
@@ -199,6 +224,11 @@ impl Finder {
             KeyCode::Char('i') if ctrl => self.toggle_ignored(),
             KeyCode::Enter => {
                 return match self.items.get(self.sel) {
+                    Some(it) if it.col.is_some() => Outcome::Jump(
+                        it.path.clone(),
+                        it.line.unwrap_or(1).saturating_sub(1) as usize,
+                        it.col.unwrap_or(0),
+                    ),
                     Some(it) => Outcome::Open(it.path.clone(), it.line.unwrap_or(0)),
                     None => Outcome::None,
                 };
@@ -222,7 +252,11 @@ impl Finder {
 
     /// Draws the list in a box over the middle of `area`.
     pub fn draw(&mut self, c: &mut Canvas, area: Rect) {
-        let share = if self.kind == Pick::Grep { 3 } else { 2 };
+        let share = if matches!(self.kind, Pick::Grep | Pick::Found) {
+            3
+        } else {
+            2
+        };
         let w = (area.width * share / 5)
             .max(60)
             .min(area.width.saturating_sub(2));
@@ -248,6 +282,7 @@ impl Finder {
         let count = match self.kind {
             Pick::Files => Some(format!("{} / {}", self.items.len(), self.all.len())),
             Pick::Grep if !self.query.is_empty() => Some(self.items.len().to_string()),
+            Pick::Found => Some(self.items.len().to_string()),
             _ => None,
         };
         if let Some(count) = count {
@@ -274,7 +309,7 @@ impl Finder {
             let bg = if n == self.sel { SEL } else { PANEL };
             sub.fill(inner.x, y, inner.width, bg);
             match self.kind {
-                Pick::Grep => draw_line(&mut sub, inner.x + 1, y, it, bg),
+                Pick::Grep | Pick::Found => draw_line(&mut sub, inner.x + 1, y, it, bg),
                 _ => draw_file(&mut sub, inner.x + 1, y, it, name_w, bg),
             }
         }
@@ -285,9 +320,26 @@ fn item(path: &str, line: Option<u32>, text: String, hits: Vec<usize>, dirty: bo
     Item {
         path: path.to_string(),
         line,
+        col: None,
         text,
+        color: None,
         hits,
         dirty,
+    }
+}
+
+/// A place found at `line` and char `col`, from 0, showing `text` in `color`.
+pub fn place(
+    path: &str,
+    line: usize,
+    col: usize,
+    text: String,
+    color: Option<ratatui::style::Color>,
+) -> Item {
+    Item {
+        col: Some(col),
+        color,
+        ..item(path, Some(line as u32 + 1), text, vec![], false)
     }
 }
 
@@ -325,7 +377,7 @@ fn draw_line(c: &mut Canvas, x0: u16, y: u16, it: &Item, bg: ratatui::style::Col
         let style = if it.hits.contains(&i) {
             theme::bold(ACCENT).bg(bg)
         } else {
-            theme::fg(FG).bg(bg)
+            theme::fg(it.color.unwrap_or(FG)).bg(bg)
         };
         let ch = if ch == '\t' { ' ' } else { ch };
         x = c.put(x, y, &ch.to_string(), style);

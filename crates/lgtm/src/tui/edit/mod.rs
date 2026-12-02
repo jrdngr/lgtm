@@ -2,10 +2,14 @@
 
 mod click;
 use lgtm_tui_kit::clipboard;
+mod code;
 mod command;
+mod complete;
 pub(crate) mod draw;
 mod finder;
 pub mod help;
+mod popup;
+mod problems;
 mod rainbow;
 mod split;
 
@@ -44,6 +48,8 @@ pub enum Outcome {
 /// A buffer with where it's scrolled to and its colors.
 pub struct Open {
     pub buf: Buffer,
+    /// The file's path with links followed, as language servers name it.
+    real: PathBuf,
     /// The first line and column in view.
     top: usize,
     left: usize,
@@ -73,6 +79,7 @@ pub struct Open {
 impl Open {
     fn new(buf: Buffer) -> Self {
         Self {
+            real: std::fs::canonicalize(&buf.path).unwrap_or_else(|_| buf.path.clone()),
             buf,
             top: 0,
             left: 0,
@@ -171,17 +178,23 @@ pub struct Editor {
     pub modes: Vec<mode::Mode>,
     /// `space m` where the text's own keys don't run: the tree, a preview, a resolver.
     leader: mode::Leader,
+    /// The language servers.
+    servers: code::Servers,
+    /// What the server said about the code at the cursor, over the text.
+    hover: Option<code::Hover>,
+    /// Completions for the word being typed, under it.
+    menu: Option<complete::Menu>,
 }
 
 impl Editor {
     pub fn new(root: &Path) -> Self {
+        let (servers, failed) = code::Servers::new(root);
         Self {
             root: root.to_path_buf(),
             open: vec![],
             cur: 0,
             keys: Keys::default(),
             prompt: None,
-            notice: None,
             height: 20,
             finder: None,
             sidebar: FileTree::default(),
@@ -201,6 +214,10 @@ impl Editor {
             drag_from: None,
             modes: vec![mode::Mode::Review, mode::Mode::Issues],
             leader: mode::Leader::default(),
+            servers,
+            hover: None,
+            menu: None,
+            notice: failed,
         }
     }
 
@@ -631,6 +648,7 @@ impl Editor {
                 .map(|o| (o.buf.name.clone(), o.buf.dirty()))
                 .collect(),
             Pick::Files | Pick::Grep => self.listed(),
+            Pick::Found => vec![],
         };
         self.finder = Some(finder::Finder::new(kind, &self.root, paths));
     }
@@ -652,6 +670,10 @@ impl Editor {
                 if let Err(e) = self.open(&path, line) {
                     self.notice = Some(format!("couldn't open {path}: {e}"));
                 }
+            }
+            finder::Outcome::Jump(path, line, col) => {
+                self.finder = None;
+                self.jump(&path, line, col);
             }
         }
         Outcome::None
@@ -774,6 +796,9 @@ impl Editor {
         if let Some(o) = self.open.get_mut(self.cur) {
             o.loose = false;
         }
+        if self.hover_key(&key) {
+            return Outcome::None;
+        }
         if self.finder.is_none() && !self.in_sidebar && self.command_key(&key) {
             return Outcome::None;
         }
@@ -829,6 +854,10 @@ impl Editor {
             }
             return Outcome::None;
         }
+        let inserting = self.keys.mode == Mode::Insert;
+        if inserting && self.menu_key(&key) {
+            return Outcome::None;
+        }
         let Some(open) = self.open.get_mut(self.cur) else {
             return Outcome::None;
         };
@@ -840,16 +869,19 @@ impl Editor {
             wrap: self.wrap.then_some(self.text_width),
         };
         let action = self.keys.press(&mut open.buf, key, view);
+        if action == Action::SendToAgent {
+            let b = &open.buf;
+            let (from, to) = (b.line_of(b.sel.from()), b.line_of(b.sel.to()));
+            return Outcome::Mention(crate::tui::mention::lines(&b.name, from + 1, to + 1));
+        }
+        if inserting {
+            self.after_insert_key(&key);
+        }
         if let Action::Mode(to) = action {
             if !self.modes.contains(&to) {
                 return Outcome::None;
             }
             return self.switch(to);
-        }
-        if action == Action::SendToAgent {
-            let b = &open.buf;
-            let (from, to) = (b.line_of(b.sel.from()), b.line_of(b.sel.to()));
-            return Outcome::Mention(crate::tui::mention::lines(&b.name, from + 1, to + 1));
         }
         self.act(action);
         if let Some(open) = self.open.get_mut(self.cur) {
@@ -896,6 +928,7 @@ impl Editor {
             Action::Pick(kind) => self.pick(kind),
             Action::CycleFile { forward } => self.cycle_file(forward),
             Action::Preview => self.toggle_preview(),
+            Action::Code(code) => self.code(code),
             Action::Mode(_) | Action::SendToAgent => {}
             Action::Sidebar => {
                 self.files = true;

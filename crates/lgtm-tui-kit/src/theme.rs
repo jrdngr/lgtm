@@ -43,6 +43,8 @@ pub const BLANK: Color = tint((60, 60, 60), 35);
 pub const GREEN_ROW: Color = tint((63, 185, 80), 22);
 pub const CYAN_ROW: Color = tint((57, 197, 207), 22);
 pub const RED_ROW: Color = tint((248, 81, 73), 22);
+pub const AMBER_ROW: Color = tint((210, 153, 34), 22);
+pub const ACCENT_ROW: Color = tint((79, 140, 201), 22);
 pub const FUCHSIA_ROW: Color = tint((214, 112, 214), 22);
 
 pub fn fg(c: Color) -> Style {
