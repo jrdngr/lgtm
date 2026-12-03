@@ -382,6 +382,7 @@ impl Keys {
             }
             Cmd::Yank if b.len() > 0 => {
                 self.keep(ops::yank(b));
+                b.sel = Sel::point(b.sel.head);
                 if self.select() {
                     self.mode = Mode::Normal;
                 }

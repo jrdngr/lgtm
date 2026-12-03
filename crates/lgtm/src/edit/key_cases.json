@@ -76,6 +76,8 @@
     ["[ab\n]cd", "d", "[c]d"],
     ["let [a]rgv = 1", "wcx<esc>", "let [x]= 1"],
     ["[a]b", "yp", "a[a]b"],
+    ["[a]b cd", "wy", "ab[ ]cd"],
+    ["[a]bc", "vly", "a[b]c"],
     ["[a]b\ncd", "xyp", "ab\n[ab\n]cd"],
     ["[a]b\ncd", "xyP", "[ab\n]ab\ncd"],
     ["[a]b\ncd", "xcz<esc>", "[z]\ncd"],
