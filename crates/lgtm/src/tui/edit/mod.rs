@@ -175,6 +175,8 @@ pub struct Editor {
     rows: Vec<click::TextRow>,
     /// Where a drag over the text started.
     drag_from: Option<usize>,
+    /// The char the last click was on, and when.
+    clicked: Option<(usize, std::time::Instant)>,
     /// The screens `space m` can switch to.
     pub modes: Vec<mode::Mode>,
     /// `space m` where the text's own keys don't run: the tree, a preview, a resolver.
@@ -213,6 +215,7 @@ impl Editor {
             sidebar_width: 0,
             rows: vec![],
             drag_from: None,
+            clicked: None,
             modes: vec![mode::Mode::Review, mode::Mode::Issues],
             leader: mode::Leader::default(),
             servers,
@@ -1224,6 +1227,13 @@ mod tests {
         mouse(&mut e, down, 6, 0);
         mouse(&mut e, drag, 7, 0);
         assert_eq!((sel(&e), e.keys.mode), ((0, 1), Mode::Select));
+        // A double click selects the word, leaving insert mode.
+        press(&mut e, "<esc>i");
+        for _ in 0..2 {
+            mouse(&mut e, down, 12, 1);
+            mouse(&mut e, up, 12, 1);
+        }
+        assert_eq!((sel(&e), e.keys.mode), ((5, 7), Mode::Normal));
     }
 
     #[test]

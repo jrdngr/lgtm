@@ -1,13 +1,16 @@
-//! The mouse over the text: a click puts the cursor there and a drag selects, in any mode,
-//! scrolling at the text's top and bottom rows.
+//! The mouse over the text: a click puts the cursor there, a double click selects the word
+//! and a drag selects, in any mode, scrolling at the text's top and bottom rows.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+
+use std::time::Instant;
 
 use super::Editor;
 use crate::edit::buffer::Sel;
 use crate::edit::keys::Mode;
-use crate::edit::motion;
 use crate::edit::wrap::char_at;
+use crate::edit::{motion, objects};
+use crate::tui::picker::DOUBLE_CLICK;
 
 /// A screen row of text as last drawn: its line, and the column shown at `x`.
 pub(super) struct TextRow {
@@ -50,6 +53,20 @@ impl Editor {
         to.0
     }
 
+    /// Selects the word at `at`, as `miw` does.
+    fn select_word(&mut self, at: usize) {
+        if self.keys.mode == Mode::Insert {
+            self.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        }
+        self.drag_from = None;
+        let b = &mut self.open[self.cur].buf;
+        b.sel = Sel::point(at);
+        if let Some((from, to)) = objects::object(b, 'w', false) {
+            b.sel = Sel::new(from, to);
+        }
+        b.column = None;
+    }
+
     /// Clicks and drags over the text. With `extend`, a click stretches the selection to it.
     pub(super) fn text_mouse(&mut self, kind: MouseEventKind, x: u16, y: u16, extend: bool) {
         let Some(at) = self.char_at_cell(x, y) else {
@@ -60,6 +77,15 @@ impl Editor {
                 self.in_sidebar = false;
                 if extend && self.keys.mode == Mode::Insert {
                     self.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+                }
+                let now = Instant::now();
+                let double = !extend
+                    && self
+                        .clicked
+                        .is_some_and(|(was, when)| was == at && now - when < DOUBLE_CLICK);
+                self.clicked = (!double).then_some((at, now));
+                if double {
+                    return self.select_word(at);
                 }
                 let b = &mut self.open[self.cur].buf;
                 let from = if extend { b.sel.anchor } else { at };

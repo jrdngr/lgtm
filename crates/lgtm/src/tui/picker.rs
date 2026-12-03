@@ -52,7 +52,7 @@ pub struct Picker {
 }
 
 /// Two clicks on a line within this make a double click.
-const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
+pub(crate) const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 
 impl Picker {
     pub fn loaded(&mut self, result: anyhow::Result<Vec<LogRow>>) {
