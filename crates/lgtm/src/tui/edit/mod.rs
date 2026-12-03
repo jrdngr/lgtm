@@ -331,6 +331,11 @@ impl Editor {
         }
     }
 
+    /// Shows only the folder `scope` of the root in the tree and the file lists.
+    pub fn set_scope(&mut self, scope: &str) {
+        self.sidebar.set_scope(scope);
+    }
+
     /// The files git doesn't ignore, each with whether it has unsaved edits.
     fn listed(&self) -> Vec<(String, bool)> {
         let dirty = |p: &str| self.open.iter().any(|o| o.buf.name == p && o.dirty());

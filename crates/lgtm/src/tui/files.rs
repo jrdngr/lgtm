@@ -57,6 +57,8 @@ pub enum Outcome {
 pub struct FileTree {
     /// Where the paths are from.
     root: Option<std::path::PathBuf>,
+    /// The folder in the root the tree shows, empty for all of it.
+    scope: String,
     /// Every file known, ignored or not.
     paths: Vec<String>,
     /// Folders that hold no file known: ignored ones.
@@ -137,9 +139,33 @@ impl FileTree {
         self.paths.sort();
     }
 
-    /// The files git doesn't ignore.
+    /// Shows only the folder `scope` in the root, a path in it; empty shows all of it.
+    pub fn set_scope(&mut self, scope: &str) {
+        self.scope = scope.trim_matches('/').to_string();
+        self.rebuild();
+    }
+
+    /// Whether `path` is in the folder the tree shows.
+    fn in_scope(&self, path: &str) -> bool {
+        self.scope.is_empty()
+            || path
+                .strip_prefix(&self.scope)
+                .is_some_and(|rest| rest.starts_with('/'))
+    }
+
+    /// `path` from the folder the tree shows.
+    fn scoped<'a>(&self, path: &'a str) -> &'a str {
+        match self.scope.is_empty() {
+            true => path,
+            false => &path[self.scope.len() + 1..],
+        }
+    }
+
+    /// The files in the folder the tree shows that git doesn't ignore.
     pub fn files(&self) -> impl Iterator<Item = &String> {
-        self.paths.iter().filter(|p| !self.ignored.contains(*p))
+        self.paths
+            .iter()
+            .filter(|p| !self.ignored.contains(*p) && self.in_scope(p))
     }
 
     /// Whether there's anything to show.
@@ -248,28 +274,29 @@ impl FileTree {
     fn rebuild(&mut self) {
         let mut root = Node::default();
         let mut best: Option<(i64, String)> = None;
+        let paths: Vec<&String> = self.paths.iter().filter(|p| self.in_scope(p)).collect();
         if self.query.trim().is_empty() {
-            self.matched = self.paths.len();
-            for p in &self.paths {
-                add(&mut root, p, vec![]);
+            self.matched = paths.len();
+            for p in &paths {
+                add(&mut root, self.scoped(p), vec![]);
             }
-            for d in &self.dirs {
-                add_dir(&mut root, d);
+            for d in self.dirs.iter().filter(|d| self.in_scope(d)) {
+                add_dir(&mut root, self.scoped(d));
             }
         } else if self.query.contains('/') {
             // A path: every file in the folders it names, or the files it names.
             self.matched = 0;
-            for p in &self.paths {
-                if let Some(hits) = path_match(self.query.trim(), p) {
+            for p in &paths {
+                if let Some(hits) = path_match(self.query.trim(), self.scoped(p)) {
                     if best.is_none() {
-                        best = Some((0, p.clone()));
+                        best = Some((0, p.to_string()));
                     }
                     self.matched += 1;
-                    add(&mut root, p, hits);
+                    add(&mut root, self.scoped(p), hits);
                 }
             }
         } else {
-            let ranked = fuzzy::rank(&self.query, self.paths.iter(), |p| name_of(p));
+            let ranked = fuzzy::rank(&self.query, paths, |p| name_of(p));
             self.matched = 0;
             // Matches much weaker than the best are noise in a tree.
             let floor = ranked.first().map_or(0, |(_, m)| m.score * 2 / 3);
@@ -278,10 +305,10 @@ impl FileTree {
                     break;
                 }
                 if best.is_none() {
-                    best = Some((m.score, p.clone()));
+                    best = Some((m.score, p.to_string()));
                 }
                 self.matched += 1;
-                add(&mut root, p, m.positions);
+                add(&mut root, self.scoped(p), m.positions);
             }
         }
         let searching = !self.query.trim().is_empty();
@@ -290,7 +317,7 @@ impl FileTree {
             is_open: &|p| searching || self.open.contains(p),
             is_ignored: &|p| self.is_ignored(p),
         };
-        emit(&root, "", 0, &shape, &mut rows);
+        emit(&root, &self.scope, 0, &shape, &mut rows);
         self.rows = rows;
         self.sel = match best {
             Some((_, path)) => self.rows.iter().position(|r| r.path() == path).unwrap_or(0),
@@ -711,6 +738,23 @@ mod tests {
                 "README.md"
             ]
         );
+    }
+
+    #[test]
+    fn a_scoped_tree_shows_only_its_folder_and_keeps_paths_from_the_root() {
+        let mut t = tree(PATHS);
+        t.set_scope("src-tauri/crates/lgtm");
+        assert_eq!(shown(&t), ["+src/", "Cargo.toml"]);
+        assert_eq!(t.rows[0].path(), "src-tauri/crates/lgtm/src");
+        let files: Vec<&String> = t.files().collect();
+        assert_eq!(files.len(), 3);
+        t.set_query("edit".into());
+        assert_eq!(
+            t.selected(),
+            Some("src-tauri/crates/lgtm/src/tui/editor.rs")
+        );
+        t.set_query("src/".into());
+        assert_eq!(t.matched, 2);
     }
 
     #[test]

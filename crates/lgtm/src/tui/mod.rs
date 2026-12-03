@@ -125,7 +125,11 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
         }
     };
     let store = store(&root);
-    let buffers = edit::Editor::new(&root);
+    let mut buffers = edit::Editor::new(&root);
+    // Started in a folder inside the repo, the tree shows that folder.
+    if let Ok(scope) = folder.unwrap_or(&cwd).strip_prefix(&root) {
+        buffers.set_scope(&scope.to_string_lossy());
+    }
     let snapshots = Arc::new(AtomicBool::new(false));
     let watcher = loader.watch(&root, snapshots.clone()).ok();
     let mut app = App {
