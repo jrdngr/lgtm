@@ -25,6 +25,7 @@ mod versions;
 mod walk;
 mod watch;
 mod width;
+mod workspaces;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -160,6 +161,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
         settings: settings::load(),
         issues: None,
         folders: None,
+        switch_to: None,
     };
     app.buffers.files = app.settings.files;
     app.buffers.files_width = app.settings.editor_files_width;
@@ -212,6 +214,15 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
     let mut term = Term::start();
     let result = app.run(&mut term, &rx);
     term.stop();
+    if let Some(to) = app.switch_to.take() {
+        let from = std::mem::take(&mut app.root);
+        drop(app);
+        if let Err(e) = enter_workspace(&from, &to) {
+            eprintln!("lgtm: {e}");
+            return 1;
+        }
+        return run(Start::Revset("@".into()), None);
+    }
     match result {
         Ok(()) => 0,
         Err(e) => {
@@ -219,6 +230,17 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
             1
         }
     }
+}
+
+pub use workspaces::pick as pick_workspace;
+
+/// Moves into the workspace at `to` from the one at `from`: into the same folder there when
+/// it has it.
+pub fn enter_workspace(from: &Path, to: &Path) -> std::io::Result<()> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let same = cwd.strip_prefix(from).map(|rel| to.join(rel));
+    let dir = same.ok().filter(|d| d.is_dir());
+    std::env::set_current_dir(dir.as_deref().unwrap_or(to))
 }
 
 struct App {
@@ -265,6 +287,8 @@ struct App {
     /// The issues screen, once it's been opened, or the folder picker before it.
     issues: Option<Box<lgtm_issues::tui::Issues>>,
     folders: Option<lgtm_issues::tui::picker::Picker>,
+    /// The root of a workspace picked to open lgtm in instead.
+    switch_to: Option<PathBuf>,
 }
 
 /// How often to look for another app's writes to the store.
@@ -383,6 +407,9 @@ impl App {
                     },
                     _ => {}
                 }
+            }
+            if self.switch_to.is_some() {
+                return Ok(());
             }
             while let Ok(msg) = rx.try_recv() {
                 self.message(msg);
@@ -513,6 +540,7 @@ impl App {
                     Err(e) => self.drawer.notice = Some(format!("{e:#}")),
                 }
             }
+            Msg::Workspaces(listed) => self.drawer.workspaces_listed(listed, &self.root),
             Msg::Bookmarks(found) => {
                 let outcome = self.drawer.bookmarks(found);
                 self.drawer_outcome(outcome);
@@ -697,6 +725,8 @@ impl App {
                 self.loader.push_plan(revs);
             }
             drawer::Outcome::Mode(to) => self.switch(to),
+            drawer::Outcome::ListWorkspaces => self.loader.workspaces(),
+            drawer::Outcome::Workspace(root) => self.switch_to = Some(root),
             drawer::Outcome::None => {}
         }
     }

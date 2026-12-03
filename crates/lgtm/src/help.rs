@@ -14,6 +14,7 @@ Usage:
   lgtm issues init          Start an issues folder here
   lgtm issues answer ...    Answer an issue's question (lgtm issues --help)
   lgtm agent <command>      Commands agents run (lgtm agent --help)
+  lgtm -w [<name>] ...      Run in a jj workspace, picked when not named (or --workspace)
   lgtm -h, --help           Show this help
 
 `-p` with `-r` reviews the revset and pulls the PR's threads into it.

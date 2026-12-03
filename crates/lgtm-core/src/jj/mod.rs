@@ -30,6 +30,7 @@ pub use diff::{DiffPath, FileDiff, Range};
 pub use edit::JjAction;
 pub use log::{LogCommit, LogRow};
 pub use push::PushPlan;
+pub use workspace::WorkspaceInfo;
 
 /// True when `err` came from jj refusing to work on a stale working copy.
 fn is_stale(err: &anyhow::Error) -> bool {

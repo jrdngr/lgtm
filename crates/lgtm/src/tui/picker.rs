@@ -598,7 +598,7 @@ fn draw_graph(
 }
 
 /// jj's look for a field of a commit's lines: bold on the working copy.
-fn jj_style(color: Color, working_copy: bool, bg: Color) -> Style {
+pub(super) fn jj_style(color: Color, working_copy: bool, bg: Color) -> Style {
     let style = Style::new().fg(color).bg(bg);
     match working_copy {
         true => style.add_modifier(Modifier::BOLD),
@@ -607,7 +607,7 @@ fn jj_style(color: Color, working_copy: bool, bg: Color) -> Style {
 }
 
 /// The bright form of an ANSI color, which jj uses on the working copy.
-fn bright(color: Color, working_copy: bool) -> Color {
+pub(super) fn bright(color: Color, working_copy: bool) -> Color {
     match (color, working_copy) {
         (Color::Magenta, true) => Color::LightMagenta,
         (Color::Green, true) => Color::LightGreen,

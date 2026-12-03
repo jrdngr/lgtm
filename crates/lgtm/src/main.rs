@@ -12,11 +12,17 @@ mod route;
 mod snap;
 mod tui;
 mod turn_hook;
+mod workspace_flag;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // lgterm marks a copy it opens beside another, which runs like any other.
     args.retain(|a| a != tui::SPLIT_FLAG);
+    if args.first().map(String::as_str) != Some("agent")
+        && let Some(code) = workspace_flag::take(&mut args)
+    {
+        std::process::exit(code);
+    }
     let code = match args.first().map(String::as_str) {
         Some("agent") => agent_cmd::run(args[1..].to_vec()),
         Some("review") => review(args[1..].to_vec()),

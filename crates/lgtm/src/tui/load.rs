@@ -94,6 +94,8 @@ pub enum Msg {
     /// A jj menu motion ran.
     Acted(anyhow::Result<u32>),
     /// The bookmarks nearest a commit, for Set bookmark.
+    /// The repo's workspaces.
+    Workspaces(anyhow::Result<Vec<lgtm_core::jj::WorkspaceInfo>>),
     Bookmarks(anyhow::Result<Vec<String>>),
     /// What a push would do.
     PushPlan(anyhow::Result<lgtm_core::jj::PushPlan>),
@@ -167,6 +169,15 @@ impl Loader {
             let _ = tx.send(Msg::Bookmarks(
                 found.map(|spots| spots.into_iter().map(|s| s.name).collect()),
             ));
+        });
+    }
+
+    /// Lists the repo's workspaces.
+    pub fn workspaces(&self) {
+        let (repo, tx) = (self.repo.clone(), self.tx.clone());
+        self.rt.spawn(async move {
+            let Some(jj) = repo.jj() else { return };
+            let _ = tx.send(Msg::Workspaces(jj.workspaces().await));
         });
     }
 

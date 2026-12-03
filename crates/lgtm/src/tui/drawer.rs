@@ -10,7 +10,8 @@ use super::load::Target;
 use super::motions::{self, Menu};
 use super::paint::Canvas;
 use super::picker::{self, Picker};
-use super::theme::{self, AMBER, BG, CYAN, FG, MUTED};
+use super::theme::{self, AMBER, BG, CYAN, MUTED};
+use super::workspaces::{self, Workspaces};
 use lgtm_core::jj::{JjAction, PushPlan};
 use lgtm_tui_kit::mode::{Leader, Mode, Press};
 
@@ -30,6 +31,10 @@ pub enum Outcome {
     PushPlan(String),
     /// Switch to this screen, the drawer closed.
     Mode(Mode),
+    /// List the workspaces, to pick one.
+    ListWorkspaces,
+    /// Open lgtm in the workspace at this root.
+    Workspace(std::path::PathBuf),
 }
 
 #[derive(Default)]
@@ -43,6 +48,8 @@ pub struct Drawer {
     /// A failure to show until the next key.
     pub notice: Option<String>,
     leader: Leader,
+    /// The workspaces, shown instead of the log while picking one.
+    workspaces: Option<Workspaces>,
 }
 
 /// The drawer's keys, for `?`. A git log has fewer.
@@ -60,6 +67,7 @@ pub fn help_groups(git: bool) -> Vec<Group> {
             ("Enter", "review"),
             ("v", "snapshots"),
             ("a", "every snapshot"),
+            ("w", "workspaces"),
             ("Esc", "clear range, close"),
         ],
     };
@@ -83,6 +91,34 @@ impl Drawer {
     pub fn close(&mut self) {
         self.open = false;
         self.menu = None;
+        self.workspaces = None;
+    }
+
+    /// Shows the workspaces listed, the cursor on the one at `current`.
+    pub fn workspaces_listed(
+        &mut self,
+        listed: anyhow::Result<Vec<lgtm_core::jj::WorkspaceInfo>>,
+        current: &std::path::Path,
+    ) {
+        match listed {
+            Ok(items) if self.open => self.workspaces = Some(Workspaces::new(items, current)),
+            Ok(_) => {}
+            Err(e) => self.notice = Some(format!("{e:#}")),
+        }
+    }
+
+    fn workspaces_outcome(&mut self, outcome: workspaces::Outcome) -> Outcome {
+        match outcome {
+            workspaces::Outcome::None => Outcome::None,
+            workspaces::Outcome::Close => {
+                self.workspaces = None;
+                Outcome::None
+            }
+            workspaces::Outcome::Pick(root) => {
+                self.close();
+                Outcome::Workspace(root)
+            }
+        }
     }
 
     /// A fresh jj menu on the cursor's commit, as the log may have changed under the old.
@@ -178,6 +214,10 @@ impl Drawer {
 
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
         self.notice = None;
+        if let Some(list) = self.workspaces.as_mut() {
+            let outcome = list.key(key);
+            return self.workspaces_outcome(outcome);
+        }
         if !self.in_motion() && self.prompt().is_none() {
             match self.leader.key(&key, MODES) {
                 Press::Pass => {}
@@ -209,6 +249,7 @@ impl Drawer {
                 let outcome = self.picker.key(key);
                 return self.picked(outcome);
             }
+            KeyCode::Char('w') if !self.picker.git => return Outcome::ListWorkspaces,
             _ => {
                 let step = self.menu.as_mut().map(|m| m.key(key));
                 return step.map_or(Outcome::None, |s| self.menu_step(s));
@@ -220,6 +261,10 @@ impl Drawer {
     /// A click picks a commit or snapshot, a double click reviews it, and the wheel moves
     /// through them.
     pub fn mouse(&mut self, ev: MouseEvent) -> Outcome {
+        if let Some(list) = self.workspaces.as_mut() {
+            let outcome = list.mouse(ev);
+            return self.workspaces_outcome(outcome);
+        }
         if self.in_motion() || self.busy.is_some() {
             return Outcome::None;
         }
@@ -256,6 +301,13 @@ impl Drawer {
     }
 
     pub fn hints(&self) -> Vec<Hint<'static>> {
+        if self.workspaces.is_some() {
+            return vec![
+                ("j k", "move", false),
+                ("Enter", "open", false),
+                ("Esc", "back", false),
+            ];
+        }
         let mut hints = vec![
             ("j k", "move", false),
             ("J K", "range", false),
@@ -263,6 +315,7 @@ impl Drawer {
         ];
         if !self.picker.git {
             hints.push(("v", "snapshots", false));
+            hints.push(("w", "workspaces", false));
         }
         hints.push(("Esc", "close", false));
         hints
@@ -283,6 +336,11 @@ impl Drawer {
     /// it.
     pub fn draw(&mut self, c: &mut Canvas, body: Rect) {
         let (side, _) = Self::split(body);
+        if let Some(list) = self.workspaces.as_mut() {
+            let mut sub = Canvas::new(&mut *c.buf, side);
+            list.draw(&mut sub, side);
+            return;
+        }
         {
             let mut sub = Canvas::new(&mut *c.buf, side);
             self.picker.draw(&mut sub, side, true);
@@ -297,20 +355,9 @@ impl Drawer {
 
     /// The frame around the log, titled Revisions, with a running action on the right.
     fn draw_frame(&self, c: &mut Canvas, r: Rect) {
-        if r.width < 4 || r.height < 2 {
-            return;
-        }
-        let line = theme::fg(self.color()).bg(BG);
-        let (right, bottom) = (r.right() - 1, r.bottom() - 1);
-        let across = "─".repeat(usize::from(r.width - 2));
-        c.put(r.x, r.y, &format!("╭{across}╮"), line);
-        c.put(r.x, bottom, &format!("╰{across}╯"), line);
-        for y in r.y + 1..bottom {
-            c.put(r.x, y, "│", line);
-            c.put(right, y, "│", line);
-        }
-        let end = c.put(r.x + 2, r.y, " Revisions ", theme::bold(FG).bg(BG));
+        let end = workspaces::frame(c, r, "Revisions", self.color());
         if let Some(busy) = &self.busy {
+            let right = r.right().saturating_sub(1);
             let w = busy.chars().count() as u16;
             let x = right.saturating_sub(w + 2).max(end + 1);
             c.put(x, r.y, &format!(" {busy} "), theme::fg(CYAN).bg(BG));
@@ -423,6 +470,31 @@ mod tests {
         d.show(None);
         // `d` after an unfinished leader isn't Describe.
         assert!(ran(press(&mut d, " d")).is_empty());
+    }
+
+    #[test]
+    fn w_lists_the_workspaces_and_picking_another_closes_the_drawer() {
+        use lgtm_core::jj::WorkspaceInfo;
+        use std::path::{Path, PathBuf};
+        let mut d = with_log(&["aaa"]);
+        d.show(None);
+        assert!(matches!(press(&mut d, "w")[..], [Outcome::ListWorkspaces]));
+        let info = |name: &str| WorkspaceInfo {
+            name: name.into(),
+            root: PathBuf::from(format!("/ws/{name}")),
+            change_id: "abcdefgh".into(),
+            unique: 2,
+            description: String::new(),
+        };
+        d.workspaces_listed(Ok(vec![info("a"), info("b")]), Path::new("/ws/a"));
+        assert_eq!(d.hints()[1].1, "open");
+        // Esc goes back to the log, not out of the drawer.
+        press(&mut d, "<esc>");
+        assert!(d.is_open() && d.hints()[1].1 == "range");
+        d.workspaces_listed(Ok(vec![info("a"), info("b")]), Path::new("/ws/a"));
+        let out = press(&mut d, "j<ret>");
+        assert!(matches!(&out[1], Outcome::Workspace(root) if root == Path::new("/ws/b")));
+        assert!(!d.is_open());
     }
 
     #[test]
