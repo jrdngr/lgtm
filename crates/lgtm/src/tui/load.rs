@@ -94,6 +94,8 @@ pub enum Msg {
     /// A jj menu motion ran.
     Acted(anyhow::Result<u32>),
     /// The bookmarks nearest a commit, for Set bookmark.
+    /// The name of the workspace lgtm is in.
+    WorkspaceName(String),
     /// The repo's workspaces.
     Workspaces(anyhow::Result<Vec<lgtm_core::jj::WorkspaceInfo>>),
     Bookmarks(anyhow::Result<Vec<String>>),
@@ -169,6 +171,19 @@ impl Loader {
             let _ = tx.send(Msg::Bookmarks(
                 found.map(|spots| spots.into_iter().map(|s| s.name).collect()),
             ));
+        });
+    }
+
+    /// Finds the name of the workspace at `root`.
+    pub fn workspace_name(&self, root: &std::path::Path) {
+        let (repo, tx, root) = (self.repo.clone(), self.tx.clone(), root.to_path_buf());
+        self.rt.spawn(async move {
+            let Some(jj) = repo.jj() else { return };
+            if let Ok(list) = jj.workspaces().await
+                && let Some(w) = list.into_iter().find(|w| w.root == root)
+            {
+                let _ = tx.send(Msg::WorkspaceName(w.name));
+            }
         });
     }
 

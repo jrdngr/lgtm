@@ -35,10 +35,15 @@ impl Editor {
     /// The top bar's pieces: the file's name on the left, and on the right the cursor's line
     /// and column, or a notice.
     pub fn title(&self) -> (Vec<Piece>, Vec<Piece>) {
+        let mut left: Vec<Piece> = self
+            .workspace
+            .iter()
+            .map(|n| Piece::new(2, format!("{n}@"), theme::fg(Color::Green).bg(PANEL)))
+            .collect();
         let Some(b) = self.current() else {
-            return (Vec::new(), Vec::new());
+            return (left, Vec::new());
         };
-        let mut left = vec![Piece::new(2, b.name.clone(), theme::bold(FG).bg(PANEL))];
+        left.push(Piece::new(2, b.name.clone(), theme::bold(FG).bg(PANEL)));
         let notice = |n: &str| vec![Piece::new(2, n, theme::fg(RED).bg(PANEL))];
         if let Some(r) = self.resolver() {
             if r.dirty() {

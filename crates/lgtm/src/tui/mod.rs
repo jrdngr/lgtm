@@ -173,6 +173,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
     app.loader.log();
     app.loader.files(&app.root);
     app.loader.decor();
+    app.loader.workspace_name(&app.root);
     match start {
         Start::Editor => app.buffers.browse(),
         Start::Issues => app.show_issues(Some(&cwd)),
@@ -539,6 +540,9 @@ impl App {
                     }
                     Err(e) => self.drawer.notice = Some(format!("{e:#}")),
                 }
+            }
+            Msg::WorkspaceName(name) => {
+                self.buffers.workspace = (name != "default").then_some(name);
             }
             Msg::Workspaces(listed) => self.drawer.workspaces_listed(listed, &self.root),
             Msg::Bookmarks(found) => {

@@ -173,6 +173,8 @@ pub struct Editor {
     sidebar_width: u16,
     /// The rows of text as last drawn, top down.
     rows: Vec<click::TextRow>,
+    /// The jj workspace the editor is in, when it isn't the default one.
+    pub workspace: Option<String>,
     /// Where a drag over the text started.
     drag_from: Option<usize>,
     /// The char the last click was on, and when.
@@ -214,6 +216,7 @@ impl Editor {
             render_markdown: false,
             sidebar_width: 0,
             rows: vec![],
+            workspace: None,
             drag_from: None,
             clicked: None,
             modes: vec![mode::Mode::Review, mode::Mode::Issues],
