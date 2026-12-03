@@ -228,3 +228,31 @@ fn the_indent_unit_follows_the_file_else_its_language() {
     assert_eq!(motion::indent_unit(&buffer_named("a\n", "t.rs")), "    ");
     assert_eq!(motion::indent_unit(&buffer_named("a\n\tb\n", "t.go")), "\t");
 }
+
+#[test]
+fn a_multi_line_paste_takes_the_indent_at_the_cursor() {
+    let paste = |start: &str, text: &str| {
+        let mut b = super::spec::buffer(start);
+        let mut k = Keys::default();
+        k.mode = super::keys::Mode::Insert;
+        k.put_text(&mut b, text);
+        b.text.to_string()
+    };
+    // Lines with no indent of their own.
+    assert_eq!(
+        paste("fn a() {\n    [x]\n}", "if b {\n    c();\n}\n"),
+        "fn a() {\n    if b {\n        c();\n    }\n    x\n}"
+    );
+    // Copied from a first line's first non-blank, the rest keeping their indent.
+    assert_eq!(
+        paste("    [x]", "if b {\n            c();\n        }"),
+        "    if b {\n        c();\n    }x"
+    );
+    // Whole lines with their indent, pasted at the start of an indented line.
+    assert_eq!(
+        paste("  [x]", "        a\n            b\n\n        c"),
+        "  a\n      b\n\n  cx"
+    );
+    // After code on the line, the first line goes in as it is.
+    assert_eq!(paste("  let y = [x]", "f(\n  1)"), "  let y = f(\n    1)x");
+}

@@ -94,3 +94,41 @@ pub fn backspace_to(b: &Buffer, at: usize) -> usize {
     let col = before.chars().count();
     start + (col - 1) / width * width
 }
+
+/// `text` reindented to paste at the gap `at`: lines after the first take the indent at the
+/// gap, keeping their indent relative to each other.
+pub fn pasted(b: &Buffer, at: usize, text: &str) -> String {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let blank = |s: &str| s.trim().is_empty();
+    let lead = |s: &str| s.chars().take_while(|c| *c == ' ' || *c == '\t').count();
+    let rest: Vec<&str> = lines[1..].iter().copied().filter(|l| !blank(l)).collect();
+    let Some(min) = rest.iter().map(|l| lead(l)).min() else {
+        return text.to_string();
+    };
+    let first = lines[0];
+    // A first line copied from its first non-blank has lost its indent; a closing line at
+    // the least indent shows the rest still has it.
+    let closes = rest
+        .last()
+        .is_some_and(|l| lead(l) == min && l.trim_start().starts_with(['}', ')', ']']));
+    let base = if blank(first) || closes {
+        min
+    } else {
+        lead(first).min(min)
+    };
+    let line = b.line_of(at);
+    let start = b.line_start(line);
+    let target: String = b.indent(line).chars().take(at - start).collect();
+    let in_indent = b.slice(start, at).chars().all(|c| c == ' ' || c == '\t');
+    let skip = if in_indent { lead(first).min(base) } else { 0 };
+    let mut out: String = first.chars().skip(skip).collect();
+    for (i, l) in lines.iter().enumerate().skip(1) {
+        out.push('\n');
+        // The last line also carries what was after the gap.
+        if !blank(l) || i == lines.len() - 1 {
+            out.push_str(&target);
+            out.extend(l.chars().skip(base));
+        }
+    }
+    out
+}

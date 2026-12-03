@@ -5,6 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::buffer::{Buffer, Sel};
 use super::comment;
 use super::fold::Fold;
+use super::indent;
 use super::keymap::{self, Cmd, Found, Pick};
 use super::markdown;
 use super::motion;
@@ -520,10 +521,14 @@ impl Keys {
     pub fn put_text(&mut self, b: &mut Buffer, text: &str) {
         if self.mode == Mode::Insert {
             let at = b.sel.head;
-            b.insert(at, text);
+            let text = indent::pasted(b, at, text);
+            b.insert(at, &text);
             b.sel = Sel::point(at + text.chars().count());
-        } else {
+        } else if text.ends_with('\n') {
             self.paste_text(b, text);
+        } else {
+            let at = (b.sel.to() + 1).min(b.len());
+            self.paste_text(b, &indent::pasted(b, at, text));
         }
     }
 
