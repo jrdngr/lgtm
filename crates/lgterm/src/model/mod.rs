@@ -356,7 +356,7 @@ impl Model {
         self.make_space().1
     }
 
-    /// Opens a tab after the focused one; in an empty slot, a new space.
+    /// Opens a tab at the end of the focused split; in an empty slot, a new space.
     pub fn new_tab(&mut self) -> TermId {
         if self.space().is_none() {
             return self.add_space();
@@ -366,7 +366,7 @@ impl Model {
         term
     }
 
-    /// Shows the Messages tab, opening it after the focused tab if it isn't open.
+    /// Shows the Messages tab, opening it at the end of the focused split if it isn't open.
     pub fn show_messages(&mut self) {
         if self.locate(Tab::Messages).is_none() {
             if self.space().is_none() {
@@ -379,8 +379,8 @@ impl Model {
 
     fn insert_tab(&mut self, tab: Tab) {
         if let Some(split) = self.split_mut() {
-            split.active += 1;
-            split.tabs.insert(split.active, tab);
+            split.tabs.push(tab);
+            split.active = split.tabs.len() - 1;
         }
     }
 
@@ -399,15 +399,12 @@ impl Model {
         term
     }
 
-    /// Opens a tab after `at`, leaving focus and zoom as they are.
+    /// Opens a tab at the end of `at`'s split, leaving focus and zoom as they are.
     pub fn new_tab_at(&mut self, at: Tab) -> Option<TermId> {
         let p = self.locate(at)?;
         let new = self.term_id();
         let split = self.find_space_mut(p.space)?.splits.find_mut(p.split)?;
-        split.tabs.insert(p.tab + 1, Tab::Term(new));
-        if split.active > p.tab {
-            split.active += 1;
-        }
+        split.tabs.push(Tab::Term(new));
         Some(new)
     }
 

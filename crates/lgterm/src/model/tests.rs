@@ -314,14 +314,17 @@ fn a_tab_moves_into_a_split_of_its_own() {
 }
 
 #[test]
-fn new_tabs_open_after_the_active_one() {
+fn new_tabs_open_last_in_the_strip() {
     let (mut m, a) = Model::new();
     let b = m.new_tab();
     m.select_tab(0);
     let c = m.new_tab();
-    assert_eq!(m.split().unwrap().tabs, tabs(&[a, c, b]));
-    m.cycle_tab(-2);
-    assert_eq!(m.term(), Some(b));
+    assert_eq!(m.split().unwrap().tabs, tabs(&[a, b, c]));
+    assert_eq!(m.term(), Some(c));
+    m.select_tab(0);
+    let d = m.new_tab_at(a.into()).unwrap();
+    assert_eq!(m.split().unwrap().tabs, tabs(&[a, b, c, d]));
+    assert_eq!(m.term(), Some(a));
 }
 
 #[test]
