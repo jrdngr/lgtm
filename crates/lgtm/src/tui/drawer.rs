@@ -140,7 +140,15 @@ impl Drawer {
 
     /// The jj menu's motions, or what it's picking from.
     pub fn menu_items(&self) -> Vec<(String, &'static str)> {
-        self.menu.as_ref().map(Menu::items).unwrap_or_default()
+        let Some(menu) = self.menu.as_ref() else {
+            return vec![];
+        };
+        let mut items = menu.items();
+        if menu.idle() {
+            items.push((String::new(), ""));
+            items.push(("w".into(), "Workspaces"));
+        }
+        items
     }
 
     /// Takes a jj menu step. A finished or dropped motion leaves a fresh menu, ready for the
@@ -315,7 +323,6 @@ impl Drawer {
         ];
         if !self.picker.git {
             hints.push(("v", "snapshots", false));
-            hints.push(("w", "workspaces", false));
         }
         hints.push(("Esc", "close", false));
         hints
@@ -486,6 +493,7 @@ mod tests {
             unique: 2,
             description: String::new(),
         };
+        assert!(d.menu_items().contains(&("w".into(), "Workspaces")));
         d.workspaces_listed(Ok(vec![info("a"), info("b")]), Path::new("/ws/a"));
         assert_eq!(d.hints()[1].1, "open");
         // Esc goes back to the log, not out of the drawer.
