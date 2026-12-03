@@ -11,6 +11,7 @@ pub mod keymap;
 pub mod keys;
 pub mod markdown;
 pub mod motion;
+pub mod multi;
 pub mod objects;
 pub mod ops;
 pub mod pairs;

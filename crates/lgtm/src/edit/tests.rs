@@ -256,3 +256,22 @@ fn a_multi_line_paste_takes_the_indent_at_the_cursor() {
     // After code on the line, the first line goes in as it is.
     assert_eq!(paste("  let y = [x]", "f(\n  1)"), "  let y = f(\n    1)x");
 }
+
+fn matches(start: &str, pattern: &str, split: bool) -> String {
+    let mut b = buffer_named(start, "t.txt");
+    let mut k = Keys::default();
+    k.select_matches(&mut b, pattern, split);
+    marked(&b, k.mode)
+}
+
+#[test]
+fn s_selects_each_match_inside_each_selection() {
+    assert_eq!(matches("[foo bar foo]", "fo+", false), "[foo] bar «foo»");
+    assert_eq!(matches("«é x» [é x]", "é", false), "«é» x [é] x");
+    assert_eq!(matches("[abc]", "z", false), "[abc]");
+}
+
+#[test]
+fn capital_s_splits_each_selection_on_matches() {
+    assert_eq!(matches("[a, b,c]", ", *", true), "[a], «b»,«c»");
+}

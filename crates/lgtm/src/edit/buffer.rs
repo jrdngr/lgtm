@@ -38,11 +38,29 @@ impl Sel {
 struct State {
     text: Rope,
     sel: Sel,
+    extra: Vec<Sel>,
+}
+
+/// Where position `p` goes when `len` chars go in at `at`.
+fn shift_in(p: usize, at: usize, len: usize) -> usize {
+    if p >= at { p + len } else { p }
+}
+
+/// Where position `p` goes when chars `from..to` come out.
+fn shift_out(p: usize, from: usize, to: usize) -> usize {
+    if p >= to {
+        p - (to - from)
+    } else {
+        p.min(from)
+    }
 }
 
 pub struct Buffer {
     pub text: Rope,
+    /// The primary selection.
     pub sel: Sel,
+    /// The other selections, when there are several. Edits move them along with the text.
+    pub extra: Vec<Sel>,
     /// Where the file is.
     pub path: PathBuf,
     /// Its path in the workspace.
@@ -82,6 +100,7 @@ impl Buffer {
             saved: text.clone(),
             text,
             sel: Sel::default(),
+            extra: vec![],
             path: path.to_path_buf(),
             name: name.to_string(),
             version: 0,
@@ -130,6 +149,7 @@ impl Buffer {
     /// Takes `text` from disk as the buffer's. Undo brings back what was there.
     pub fn take_disk(&mut self, text: &str) {
         self.checkpoint();
+        self.extra.clear();
         self.text = Rope::from_str(text);
         self.saved = self.text.clone();
         self.version += 1;
@@ -149,6 +169,7 @@ impl Buffer {
         self.undo.push(State {
             text: self.text.clone(),
             sel: self.sel,
+            extra: self.extra.clone(),
         });
         self.redo.clear();
     }
@@ -168,6 +189,14 @@ impl Buffer {
     /// Makes the undo steps added after there were `len` into one.
     pub fn merge_undo(&mut self, len: usize) {
         self.undo.truncate(len + 1);
+    }
+
+    /// Makes the undo step added after there were `len` come back to `sel` and `extra`.
+    pub fn undo_to(&mut self, len: usize, sel: Sel, extra: Vec<Sel>) {
+        if let Some(state) = self.undo.get_mut(len) {
+            state.sel = sel;
+            state.extra = extra;
+        }
     }
 
     pub fn undo(&mut self) -> bool {
@@ -190,6 +219,7 @@ impl Buffer {
         to.push(State {
             text: std::mem::replace(&mut self.text, state.text),
             sel: self.sel,
+            extra: std::mem::replace(&mut self.extra, state.extra),
         });
         self.sel = state.sel;
         self.version += 1;
@@ -201,6 +231,10 @@ impl Buffer {
     pub fn insert(&mut self, at: usize, s: &str) {
         self.text.insert(at, s);
         self.version += 1;
+        let len = s.chars().count();
+        for e in &mut self.extra {
+            *e = Sel::new(shift_in(e.anchor, at, len), shift_in(e.head, at, len));
+        }
     }
 
     /// Removes chars `from..to`.
@@ -208,6 +242,9 @@ impl Buffer {
         if from < to {
             self.text.remove(from..to);
             self.version += 1;
+            for e in &mut self.extra {
+                *e = Sel::new(shift_out(e.anchor, from, to), shift_out(e.head, from, to));
+            }
         }
     }
 
@@ -258,6 +295,28 @@ impl Buffer {
         let max = self.last_char();
         self.sel.anchor = self.sel.anchor.min(max);
         self.sel.head = self.sel.head.min(max);
+        for e in &mut self.extra {
+            *e = Sel::new(e.anchor.min(max), e.head.min(max));
+        }
+    }
+
+    /// Every selection, first in the text first, and which is the primary.
+    pub fn all(&self) -> (Vec<Sel>, usize) {
+        let mut all = self.extra.clone();
+        all.push(self.sel);
+        all.sort_by_key(|s| (s.from(), s.to()));
+        let main = all.iter().position(|s| *s == self.sel).unwrap_or(0);
+        (all, main)
+    }
+
+    /// Takes `all` as the selections, `main` the primary.
+    pub fn set_all(&mut self, mut all: Vec<Sel>, main: usize) {
+        if all.is_empty() {
+            return;
+        }
+        let main = main.min(all.len() - 1);
+        self.sel = all.remove(main);
+        self.extra = all;
     }
 
     /// The text of chars `from..to`.

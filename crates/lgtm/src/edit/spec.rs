@@ -2,7 +2,8 @@
 //! selection they should leave.
 //!
 //! `[` and `]` mark a selection, its cursor on the last char unless `<` follows `[`. `|`
-//! marks the insert-mode gap. Keys are chars, with `<name>` for named keys like `<esc>`,
+//! marks the insert-mode gap. `«` `»` and `¦` mark other selections and gaps the same way,
+//! when there are several. Keys are chars, with `<name>` for named keys like `<esc>`,
 //! `<ret>` or `<C-d>`.
 
 use std::path::Path;
@@ -19,6 +20,8 @@ pub fn buffer(marked: &str) -> Buffer {
 pub fn buffer_named(marked: &str, name: &str) -> Buffer {
     let mut text = String::new();
     let (mut start, mut end, mut back, mut gap) = (None, None, false, None);
+    let (mut other, mut other_back) = (None, false);
+    let mut extra = Vec::new();
     let mut chars = marked.chars().peekable();
     let mut n = 0;
     while let Some(c) = chars.next() {
@@ -32,6 +35,22 @@ pub fn buffer_named(marked: &str, name: &str) -> Buffer {
             }
             ']' => end = Some(n - 1),
             '|' => gap = Some(n),
+            '«' => {
+                other = Some(n);
+                other_back = chars.peek() == Some(&'<');
+                if other_back {
+                    chars.next();
+                }
+            }
+            '»' => {
+                let s = other.take().expect("« before »");
+                extra.push(if other_back {
+                    Sel::new(n - 1, s)
+                } else {
+                    Sel::new(s, n - 1)
+                });
+            }
+            '¦' => extra.push(Sel::point(n)),
             c => {
                 text.push(c);
                 n += 1;
@@ -45,31 +64,48 @@ pub fn buffer_named(marked: &str, name: &str) -> Buffer {
         (Some(s), Some(e), _) => Sel::new(s, e),
         _ => Sel::point(0),
     };
+    b.extra = extra;
     b
 }
 
 /// The buffer's text with its selection marked as `buffer` reads it.
 pub fn marked(b: &Buffer, mode: Mode) -> String {
     let text = b.text.to_string();
+    let len = text.chars().count();
     let mut out = String::new();
+    let mut sels: Vec<(Sel, bool)> = b.extra.iter().map(|s| (*s, false)).collect();
+    sels.push((b.sel, true));
+    let gap = |out: &mut String, i: usize| {
+        for (s, main) in &sels {
+            if s.head == i {
+                out.push(if *main { '|' } else { '¦' });
+            }
+        }
+    };
     for (i, c) in text.chars().enumerate() {
         if mode == Mode::Insert {
-            if i == b.sel.head {
-                out.push('|');
-            }
-        } else if i == b.sel.from() {
-            out.push('[');
-            if b.sel.head < b.sel.anchor {
-                out.push('<');
+            gap(&mut out, i);
+        } else {
+            for (s, main) in sels.iter().filter(|(s, _)| s.from() == i) {
+                out.push(if *main { '[' } else { '«' });
+                if s.head < s.anchor {
+                    out.push('<');
+                }
             }
         }
         out.push(c);
-        if mode != Mode::Insert && i == b.sel.to() {
-            out.push(']');
+        if mode != Mode::Insert {
+            for (_, main) in sels.iter().filter(|(s, _)| s.to() == i) {
+                out.push(if *main { ']' } else { '»' });
+            }
         }
     }
-    if mode == Mode::Insert && b.sel.head >= text.chars().count() {
-        out.push('|');
+    if mode == Mode::Insert {
+        for (s, main) in &sels {
+            if s.head >= len {
+                out.push(if *main { '|' } else { '¦' });
+            }
+        }
     }
     out
 }

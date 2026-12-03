@@ -33,6 +33,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
 pub enum Line {
     Command,
     Search,
+    /// A pattern to select the matches of inside the selections, or to split them on.
+    Matches {
+        split: bool,
+    },
     /// A new file's path, from the sidebar's folder.
     New,
 }
@@ -76,6 +80,13 @@ impl Editor {
                         }
                     }
                     Line::Search => {}
+                    Line::Matches { split } if !p.text.is_empty() => {
+                        if let Some(open) = self.open.get_mut(self.cur) {
+                            let action = self.keys.select_matches(&mut open.buf, &p.text, split);
+                            self.act(action);
+                        }
+                    }
+                    Line::Matches { .. } => {}
                     Line::New => self.new_file(p.text.trim()),
                 }
             }
@@ -364,6 +375,8 @@ impl Editor {
         let start = match p.line {
             Line::Command => ":",
             Line::Search => "/",
+            Line::Matches { split: false } => "select: ",
+            Line::Matches { split: true } => "split: ",
             Line::New => "new: ",
         };
         Some(format!("{start}{}", p.text))

@@ -63,6 +63,9 @@ impl Editor {
                 }
                 let b = &mut self.open[self.cur].buf;
                 let from = if extend { b.sel.anchor } else { at };
+                if !extend {
+                    b.extra.clear();
+                }
                 self.drag_from = Some(from);
                 b.sel = Sel::new(from, at);
                 b.column = None;

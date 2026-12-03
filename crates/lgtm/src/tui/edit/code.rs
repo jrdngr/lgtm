@@ -216,6 +216,7 @@ impl Editor {
             let b = &mut o.buf;
             let line = line.min(b.last_line());
             let at = (b.line_start(line) + col).min(b.line_end(line));
+            b.extra.clear();
             b.sel = Sel::point(at);
             b.clamp();
         }
@@ -266,6 +267,7 @@ impl Editor {
         };
         match to {
             Some(&to) => {
+                o.buf.extra.clear();
                 o.buf.sel = Sel::point(to);
                 o.buf.clamp();
             }

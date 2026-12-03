@@ -157,5 +157,29 @@
     ["      [a]", "i<bs>x<esc>", "    [x]a"],
     ["  a[b]", "a<ret><ret>c<esc>", "  ab\n\n  [c]"],
     ["  a[b]\nc", "o<esc>", "  ab\n[\n]c"]
+  ],
+  "several selections": [
+    ["[a]bc\ndef\n", "C", "«a»bc\n[d]ef\n"],
+    ["ab[c]\nx\nxyz\n", "C", "ab«c»\nx\nxy[z]\n"],
+    ["abc\n[d]ef\n", "<A-C>", "[a]bc\n«d»ef\n"],
+    ["[a]\nb\n", "CC", "«a»\n[b]\n"],
+    ["[a]\nb\nc\n", "CCiX<esc>", "«X»a\n«X»b\n[X]c\n"],
+    ["[a]\nb\n", "CiX<esc>u", "«a»\n[b]\n"],
+    ["[a]\nb\n", "CAX<esc>", "a«X»\nb[X]\n"],
+    ["«a»b[c]", ",", "ab[c]"],
+    ["«a»b[c]", "<A-,>", "[a]bc"],
+    ["[a]b«c»", ")", "«a»b[c]"],
+    ["[a]b«c»", "(", "«a»b[c]"],
+    ["[a]b«c»d", "d", "[b]«d»"],
+    ["[a] «b»", "yp", "a[a] b«b»"],
+    ["[a]«b»", "~u", "[a]«b»"],
+    ["[a]b«c»d", "~", "[A]b«C»d"],
+    ["[a]\n«b»\n", ";x", "[a\n]«b\n»"],
+    ["«a»b\n[c]d\n", "w", "«ab»\n[cd]\n"],
+    ["«a»\n[b]\n", ">", "    «a»\n    [b]\n"],
+    ["[a]«b»\nc\n", ">", "    [a]«b»\nc\n"],
+    ["[ab\ncd]\n", "<A-s>", "[ab]\n«cd»\n"],
+    ["[f]oo foo", "*vn", "«f»oo [f]oo"],
+    ["[f]oo «f»oo", "n", "[f]oo «f»oo"]
   ]
 }

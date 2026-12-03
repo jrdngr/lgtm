@@ -54,7 +54,10 @@ impl Keys {
                     b.sel = Sel::point(start);
                 }
                 let at = b.sel.head;
-                b.drop_empty_checkpoint();
+                // Once, for the first selection: the others' would drop older steps.
+                if self.index == 0 {
+                    b.drop_empty_checkpoint();
+                }
                 self.mode = Mode::Normal;
                 // Back onto the last char typed, as vim does.
                 let typed = b.version != self.inserted_at;

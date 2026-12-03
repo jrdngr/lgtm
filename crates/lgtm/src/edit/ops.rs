@@ -9,6 +9,9 @@ use super::wrap::TAB;
 pub struct Register {
     pub text: String,
     pub lines: bool,
+    /// What each selection yanked, when there were several: each pastes at its own
+    /// selection when there are as many again.
+    pub parts: Vec<String>,
 }
 
 /// The selection's text, and whether it's whole lines.
@@ -16,7 +19,11 @@ pub fn yank(b: &Buffer) -> Register {
     let (from, to) = (b.sel.from(), b.sel.to());
     let text = b.slice(from, to + 1);
     let lines = from == b.line_start(b.line_of(from)) && text.ends_with('\n');
-    Register { text, lines }
+    Register {
+        text,
+        lines,
+        parts: vec![],
+    }
 }
 
 /// Removes the selection, leaving the cursor where it started.

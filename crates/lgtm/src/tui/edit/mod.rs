@@ -126,6 +126,7 @@ fn open_link(url: &str) {
 /// Puts the cursor on `line`, from 1, at its first char that isn't a space.
 fn go_line(b: &mut Buffer, line: usize) {
     let line = (line.max(1) - 1).min(b.last_line());
+    b.extra.clear();
     b.sel = Sel::point(motion::first_non_blank(b, line));
     b.clamp();
 }
@@ -919,6 +920,9 @@ impl Editor {
             Action::None => {}
             Action::Command => self.prompt = Some(command::Prompt::new(command::Line::Command)),
             Action::Search => self.prompt = Some(command::Prompt::new(command::Line::Search)),
+            Action::SelectMatches { split } => {
+                self.prompt = Some(command::Prompt::new(command::Line::Matches { split }))
+            }
             Action::Copy(text) => {
                 if let Err(e) = clipboard::copy(&text) {
                     self.notice = Some(format!("couldn't copy: {e}"));

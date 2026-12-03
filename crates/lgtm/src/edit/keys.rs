@@ -67,6 +67,10 @@ pub enum Action {
     },
     /// Ask the language server.
     Code(keymap::Code),
+    /// Open the line for a pattern to select the matches of, or split on.
+    SelectMatches {
+        split: bool,
+    },
 }
 
 /// The screen around the buffer: its size, for keys that move by it, and the closed folds,
@@ -103,11 +107,16 @@ pub struct Keys {
     awaiting: Option<Await>,
     /// The buffer's version when insert mode started.
     pub(super) inserted_at: u64,
-    register: Register,
+    pub(super) register: Register,
+    /// What each selection yanked, while a command runs at each.
+    pub(super) yanks: Vec<Register>,
+    /// Which selection a command runs at, first in the text first, and how many there are.
+    pub(super) index: usize,
+    pub(super) cursors: usize,
     /// What `n` and `N` look for.
     pub search: Option<String>,
     /// Selections `Alt-o` grew from, for `Alt-i` to go back through.
-    grown: Vec<Sel>,
+    pub(super) grown: Vec<Sel>,
     /// Whether commands that change the text do nothing.
     read_only: bool,
     /// The count typed before a command, like the 3 in `3j`.
@@ -158,13 +167,15 @@ impl Keys {
 
     pub fn press(&mut self, b: &mut Buffer, key: KeyEvent, view: View) -> Action {
         if self.mode == Mode::Insert {
-            self.insert_key(b, key);
-            return Action::None;
+            return self.each(b, false, |k, b| {
+                k.insert_key(b, key);
+                Action::None
+            });
         }
         if let Some(wait) = self.awaiting.take() {
             return match key.code {
                 KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    self.finish(b, wait, c)
+                    self.each(b, false, |k, b| k.finish(b, wait, c))
                 }
                 _ => Action::None,
             };
@@ -188,7 +199,12 @@ impl Keys {
             Found::Run(cmd) => {
                 self.pending.clear();
                 let version = b.version;
-                let action = self.run_counted(b, cmd, view);
+                let count = self.count.take();
+                let action = if cmd.each() {
+                    self.each(b, cmd.by_line(), |k, b| k.run_counted(b, cmd, view, count))
+                } else {
+                    self.run_counted(b, cmd, view, count)
+                };
                 if self.mode != Mode::Insert
                     && b.version != version
                     && !matches!(cmd, Cmd::Undo | Cmd::Redo)
@@ -261,8 +277,13 @@ impl Keys {
 
     /// Runs `cmd` as many times as the count says: to that line for `gg`, and as one undo
     /// step when it edits.
-    fn run_counted(&mut self, b: &mut Buffer, cmd: Cmd, view: View) -> Action {
-        let count = self.count.take();
+    fn run_counted(
+        &mut self,
+        b: &mut Buffer,
+        cmd: Cmd,
+        view: View,
+        count: Option<usize>,
+    ) -> Action {
         self.times = count.unwrap_or(1);
         match (cmd, count) {
             (Cmd::FileStart, Some(n)) => {
@@ -289,7 +310,7 @@ impl Keys {
     }
 
     fn run(&mut self, b: &mut Buffer, cmd: Cmd, view: View) -> Action {
-        if self.read_only && cmd.edits() {
+        if self.read_only && (cmd.edits() || cmd.multi()) {
             return Action::None;
         }
         let half = (view.height / 2).max(1) as isize;
@@ -323,7 +344,16 @@ impl Keys {
                 };
             }
             Cmd::Collapse => b.sel = Sel::point(head),
-            Cmd::SelectAll => b.sel = Sel::new(0, b.last_char()),
+            Cmd::SelectAll => {
+                b.extra.clear();
+                b.sel = Sel::new(0, b.last_char());
+            }
+            Cmd::CopyLine { below } => self.copy_line(b, below),
+            Cmd::KeepPrimary => b.extra.clear(),
+            Cmd::RemovePrimary => self.remove_primary(b),
+            Cmd::Rotate { forward } => self.rotate(b, forward),
+            Cmd::SelectMatches { split } => return Action::SelectMatches { split },
+            Cmd::SplitLines => self.split_lines(b),
             Cmd::Insert => self.enter_insert(b, b.sel.from()),
             Cmd::Append => self.enter_insert(b, (b.sel.to() + 1).min(b.len())),
             Cmd::InsertLineStart => {
@@ -337,13 +367,13 @@ impl Keys {
             Cmd::OpenBelow => self.open_line(b, true),
             Cmd::OpenAbove => self.open_line(b, false),
             Cmd::Delete if b.len() > 0 => {
-                self.register = ops::yank(b);
+                self.keep(ops::yank(b));
                 self.edit(b);
                 ops::delete(b);
             }
             Cmd::Change => {
                 if b.len() > 0 {
-                    self.register = ops::yank(b);
+                    self.keep(ops::yank(b));
                 }
                 b.checkpoint();
                 let at = if b.len() > 0 { ops::change(b) } else { 0 };
@@ -351,7 +381,7 @@ impl Keys {
                 self.start_insert(b);
             }
             Cmd::Yank if b.len() > 0 => {
-                self.register = ops::yank(b);
+                self.keep(ops::yank(b));
                 if self.select() {
                     self.mode = Mode::Normal;
                 }
@@ -359,7 +389,7 @@ impl Keys {
                 return Action::Copy(self.register.text.clone());
             }
             Cmd::PasteAfter | Cmd::PasteBefore => {
-                let r = self.register.clone();
+                let r = self.part();
                 self.edit(b);
                 ops::paste(b, &r, cmd == Cmd::PasteAfter);
                 b.drop_empty_checkpoint();
@@ -382,7 +412,9 @@ impl Keys {
             Cmd::Object(around) => self.awaiting = Some(Await::Object(around)),
             Cmd::Grow => match objects::grow(b) {
                 Some((from, to)) => {
-                    self.grown.push(b.sel);
+                    if b.extra.is_empty() {
+                        self.grown.push(b.sel);
+                    }
                     b.sel = Sel::new(from, to);
                 }
                 None => return Action::Notice("no syntax node around the selection".into()),
@@ -413,6 +445,7 @@ impl Keys {
             Cmd::SearchNext => return self.next_match(b, true),
             Cmd::SearchPrev => return self.next_match(b, false),
             Cmd::SearchSelection if b.len() > 0 => {
+                b.extra.clear();
                 self.search = Some(b.slice(b.sel.from(), b.sel.to() + 1));
             }
             Cmd::Pick(pick) => return Action::Pick(pick),
@@ -508,7 +541,15 @@ impl Keys {
         };
         let at = if forward { b.sel.to() } else { b.sel.from() };
         match motion::search(b, at, &needle, forward) {
+            // Select mode adds each match as a selection of its own.
+            Some((from, to)) if self.select() => {
+                b.extra.push(b.sel);
+                b.sel = Sel::new(from, to - 1);
+                self.tidy(b);
+                Action::None
+            }
             Some((from, to)) => {
+                b.extra.clear();
                 self.take(b, (from, to - 1));
                 Action::None
             }
@@ -520,10 +561,13 @@ impl Keys {
     /// Puts `text` in: at the cursor while inserting, else after the selection.
     pub fn put_text(&mut self, b: &mut Buffer, text: &str) {
         if self.mode == Mode::Insert {
-            let at = b.sel.head;
-            let text = indent::pasted(b, at, text);
-            b.insert(at, &text);
-            b.sel = Sel::point(at + text.chars().count());
+            self.each(b, false, |_, b| {
+                let at = b.sel.head;
+                let text = indent::pasted(b, at, text);
+                b.insert(at, &text);
+                b.sel = Sel::point(at + text.chars().count());
+                Action::None
+            });
         } else if text.ends_with('\n') {
             self.paste_text(b, text);
         } else {
@@ -536,10 +580,14 @@ impl Keys {
         let r = Register {
             text: text.to_string(),
             lines: text.ends_with('\n'),
+            parts: vec![],
         };
-        self.edit(b);
-        ops::paste(b, &r, true);
-        b.drop_empty_checkpoint();
+        self.each(b, false, |k, b| {
+            k.edit(b);
+            ops::paste(b, &r, true);
+            b.drop_empty_checkpoint();
+            Action::None
+        });
     }
 }
 

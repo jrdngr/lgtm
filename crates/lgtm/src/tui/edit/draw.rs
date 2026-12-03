@@ -8,7 +8,7 @@ use ratatui::style::{Color, Style};
 use super::click::TextRow;
 use super::guides;
 use super::{Editor, Open};
-use crate::edit::buffer::Buffer;
+use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::gutter::{self, Mark};
 use crate::edit::keymap::{self, Pick};
 use crate::edit::keys::Mode;
@@ -67,6 +67,10 @@ impl Editor {
                     theme::fg(MUTED).bg(PANEL),
                 );
                 let mut right = self.code_status();
+                if !b.extra.is_empty() {
+                    let sels = format!("{} sels", b.extra.len() + 1);
+                    right.push(Piece::new(2, sels, theme::fg(MUTED).bg(PANEL)));
+                }
                 if self.open[self.cur].conflict {
                     let changed = Piece::new(2, "changed on disk", theme::fg(AMBER).bg(PANEL));
                     right.push(changed);
@@ -511,8 +515,20 @@ fn paint_line(
     let text: String = b.text.slice(start..end).chars().collect();
     let text = text.strip_suffix('\r').unwrap_or(&text);
     let colors = char_colors(text, segs);
-    let selected = |i: usize| mode != Mode::Insert && i >= b.sel.from() && i <= b.sel.to();
+    let end_at = start + text.chars().count();
+    let extra: Vec<Sel> = b
+        .extra
+        .iter()
+        .filter(|e| e.to() >= start && e.from() <= end_at)
+        .copied()
+        .collect();
+    let in_sel = |s: &Sel, i: usize| i >= s.from() && i <= s.to();
+    let selected = |i: usize| {
+        mode != Mode::Insert && (in_sel(&b.sel, i) || extra.iter().any(|e| in_sel(e, i)))
+    };
     let cursor = |i: usize| i == b.sel.head;
+    let other = |i: usize| !cursor(i) && extra.iter().any(|e| e.head == i);
+    let other_block = theme::fg(BG).bg(MUTED);
     let pair = cursor_pair(b, mode);
     let matched = |i: usize| pair.is_some_and(|(a, m)| i == m || (mode == Mode::Insert && i == a));
     // Insert mode shows the terminal's bar before the char instead of a block on it.
@@ -540,6 +556,8 @@ fn paint_line(
         }
         let style = if let Some(block) = block.filter(|_| cursor(i)) {
             block
+        } else if other(i) {
+            other_block
         } else if matched(i) {
             match_style(fg)
         } else if selected(i) {
@@ -547,7 +565,7 @@ fn paint_line(
         } else {
             theme::fg(fg).bg(BG)
         };
-        let plain = !(cursor(i) || selected(i) || matched(i));
+        let plain = !(cursor(i) || other(i) || selected(i) || matched(i));
         if let Some(g) = guides.as_ref().filter(|g| plain && k < g.chars) {
             for n in 0..w {
                 let (s, style) = g.at(col + n).map_or((" ", style), |st| (guides::GUIDE, st));
@@ -558,7 +576,7 @@ fn paint_line(
         }
         if ch == '\t' {
             // The cursor's block takes the tab's first cell, not its whole width.
-            let rest = if block.is_some() && cursor(i) {
+            let rest = if (block.is_some() && cursor(i)) || other(i) {
                 theme::fg(fg).bg(if selected(i) { SEL } else { BG })
             } else {
                 style
@@ -582,12 +600,14 @@ fn paint_line(
                 }
             }
         }
+    } else if other(eol) {
+        cell(c, col, " ", other_block);
     } else if selected(eol) && eol < b.len() {
         cell(c, col, " ", theme::fg(FG).bg(SEL));
     }
     // A blank line carries the guides of the lines around it.
     if let Some(g) = guides.as_ref().filter(|_| text.trim().is_empty()) {
-        let busy = |n: usize| n == col && (cursor(eol) || selected(eol));
+        let busy = |n: usize| n == col && (cursor(eol) || other(eol) || selected(eol));
         for n in col..g.width {
             if let Some(style) = g.at(n).filter(|_| !busy(n)) {
                 cell(c, n, guides::GUIDE, style);

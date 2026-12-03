@@ -32,6 +32,24 @@ pub enum Cmd {
     ToggleSelect,
     Collapse,
     SelectAll,
+    /// `C` and `A-C`: a copy of each selection on the next line it fits, below or above.
+    CopyLine {
+        below: bool,
+    },
+    /// `,`: only the primary selection stays.
+    KeepPrimary,
+    /// `A-,`: the primary selection goes.
+    RemovePrimary,
+    /// `)` and `(`: the next or previous selection becomes the primary.
+    Rotate {
+        forward: bool,
+    },
+    /// `s`, and `S` to split: the matches of a pattern inside the selections.
+    SelectMatches {
+        split: bool,
+    },
+    /// `A-s`: each selection split into its lines.
+    SplitLines,
     Insert,
     Append,
     InsertLineStart,
@@ -157,7 +175,68 @@ impl Cmd {
                 | Redo
                 | SearchNext
                 | SearchPrev
+                | CopyLine { .. }
+                | Rotate { .. }
         )
+    }
+
+    /// Whether it makes, drops or picks among several selections.
+    pub fn multi(self) -> bool {
+        matches!(
+            self,
+            CopyLine { .. }
+                | KeepPrimary
+                | RemovePrimary
+                | Rotate { .. }
+                | SelectMatches { .. }
+                | SplitLines
+        )
+    }
+
+    /// Whether it runs at each selection in turn, rather than once.
+    pub fn each(self) -> bool {
+        matches!(
+            self,
+            Left | Right
+                | Down
+                | Up
+                | HalfDown
+                | HalfUp
+                | NextWord(_)
+                | WordEnd(_)
+                | PrevWord(_)
+                | FileStart
+                | FileEnd
+                | LineStart
+                | LineEnd
+                | LineText
+                | SelectLine
+                | Collapse
+                | Insert
+                | Append
+                | InsertLineStart
+                | AppendLineEnd
+                | OpenBelow
+                | OpenAbove
+                | Delete
+                | Change
+                | Yank
+                | PasteAfter
+                | PasteBefore
+                | Indent
+                | Outdent
+                | Join
+                | ToggleCase
+                | Grow
+                | Shrink
+                | ToggleComment
+        )
+    }
+
+    /// Whether it works on whole lines, so a selection on lines another already took is
+    /// skipped.
+    pub fn by_line(self) -> bool {
+        matches!(self, Indent | Outdent | Join | ToggleComment)
     }
 }
 
@@ -286,6 +365,15 @@ pub const BINDS: &[Bind] = &[
     b("v", ToggleSelect, Both, "select mode"),
     b(";", Collapse, Both, "collapse selection"),
     b("%", SelectAll, Both, "select all"),
+    b("C", CopyLine { below: true }, Both, "cursor below"),
+    b("A-C", CopyLine { below: false }, Both, "cursor above"),
+    b(",", KeepPrimary, Both, "keep primary selection"),
+    b("A-,", RemovePrimary, Both, "remove primary selection"),
+    b(")", Rotate { forward: true }, Both, "next selection"),
+    b("(", Rotate { forward: false }, Both, "previous selection"),
+    b("s", SelectMatches { split: false }, Both, "select matches"),
+    b("S", SelectMatches { split: true }, Both, "split on matches"),
+    b("A-s", SplitLines, Both, "split into lines"),
     b("i", Insert, Both, "insert"),
     b("a", Append, Both, "append"),
     b("I", InsertLineStart, Both, "insert at line start"),

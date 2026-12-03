@@ -13,6 +13,7 @@ lgterm-proto = { path = "../lgterm-proto" }
 lgtm-issues = { path = "../lgtm-issues" }
 lgtm-tui-kit = { path = "../lgtm-tui-kit" }
 ignore = "0.4.33"
+regex = "1"
 notify = "8.2.0"
 ropey = "1.6"
 similar = "3"

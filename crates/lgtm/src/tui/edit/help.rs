@@ -24,6 +24,14 @@ pub const SELECT: &[(&str, &str)] = &[
     ("A-o A-i", "grow, shrink syntax node"),
 ];
 
+const CURSORS: &[(&str, &str)] = &[
+    ("C A-C", "cursor below, above"),
+    ("s S", "select, split on matches"),
+    ("A-s", "split into lines"),
+    (", A-,", "keep, remove primary"),
+    ("( )", "previous, next selection"),
+];
+
 pub const SEARCH: &[(&str, &str)] = &[
     ("/", "search"),
     ("n N", "next, previous match"),
@@ -109,6 +117,7 @@ pub fn groups() -> Vec<Group> {
     vec![
         Group::new("Move", MOVE),
         Group::new("Select", SELECT),
+        Group::new("Cursors", CURSORS),
         Group::new("Search", SEARCH),
         Group::new("Edit", EDIT),
         Group::new("Files", FILES),
