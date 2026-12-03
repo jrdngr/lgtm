@@ -45,7 +45,11 @@ pub fn opens(path: &str, source: &str, at: usize) -> bool {
         let bracket = n
             .child(0)
             .is_some_and(|c| !c.is_named() && matches!(c.kind(), "{" | "[" | "("));
-        if bracket && n.start_byte() < at && n.end_byte() > at {
+        // A TOML table's node runs past its `[name]`, which closes before the break.
+        let closed = (0..n.child_count())
+            .filter_map(|i| n.child(i))
+            .any(|c| !c.is_named() && matches!(c.kind(), "}" | "]" | ")") && c.end_byte() <= at);
+        if bracket && !closed && n.start_byte() < at && n.end_byte() > at {
             return true;
         }
         node = n.parent();
@@ -67,6 +71,12 @@ mod tests {
         assert!(opens_at_bar("a.rs", "fn a() {|}\n"));
         assert!(opens_at_bar("a.rs", "fn a() {\n    f(|x);\n}\n"));
         assert!(opens_at_bar("a.ts", "const a = [|];\n"));
+    }
+
+    #[test]
+    fn a_break_after_a_toml_table_header_does_not_indent() {
+        assert!(!opens_at_bar("a.toml", "[dependencies]|\na = \"1\"\n"));
+        assert!(opens_at_bar("a.toml", "a = [|]\n"));
     }
 
     #[test]
