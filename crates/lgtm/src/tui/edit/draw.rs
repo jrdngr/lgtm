@@ -166,9 +166,6 @@ impl Editor {
             if self.in_sidebar && !self.open.is_empty() {
                 extra.push(('e', "file tree"));
             }
-            if self.previewing() {
-                extra.push(('p', "text"));
-            }
             return self.leader.menu(&self.modes, &extra);
         }
         let pending = self.keys.pending();
@@ -180,6 +177,9 @@ impl Editor {
         }
         keymap::after(&pending, self.keys.mode == Mode::Select)
             .into_iter()
+            .filter(|(k, _)| {
+                !self.previewing() || super::preview_has_key(&format!("{pending} {k}"))
+            })
             .map(|(k, l)| (k.to_string(), l))
             .collect()
     }

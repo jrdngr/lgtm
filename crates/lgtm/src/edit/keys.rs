@@ -140,6 +140,12 @@ impl Keys {
         self.pending.join(" ")
     }
 
+    /// Drops the keys typed toward a binding.
+    pub fn cancel(&mut self) {
+        self.pending.clear();
+        self.count = None;
+    }
+
     /// Whether a key is still to come: part of a binding, or a command's char.
     pub fn waiting(&self) -> bool {
         !self.pending.is_empty() || self.awaiting.is_some() || self.count.is_some()

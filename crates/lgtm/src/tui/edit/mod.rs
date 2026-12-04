@@ -191,6 +191,16 @@ pub struct Editor {
     menu: Option<complete::Menu>,
 }
 
+/// The `space` keys that work on the text, so the markdown preview leaves them out.
+const TEXT_ONLY: &[&str] = &[
+    "space a", "space c", "space x", "space k", "space w", "space i",
+];
+
+/// Whether the `space` keys `seq` do anything over the markdown preview.
+pub(super) fn preview_has_key(seq: &str) -> bool {
+    !TEXT_ONLY.contains(&seq)
+}
+
 impl Editor {
     pub fn new(root: &Path) -> Self {
         let (servers, failed) = code::Servers::new(root);
@@ -540,10 +550,7 @@ impl Editor {
     /// Whether keys go to the tree, a preview or a resolver, which have no space menu of
     /// their own.
     fn bare(&self) -> bool {
-        self.in_sidebar
-            || self.open.is_empty()
-            || self.previewing()
-            || self.resolver().is_some_and(|r| !r.editing())
+        self.in_sidebar || self.open.is_empty() || self.resolver().is_some_and(|r| !r.editing())
     }
 
     /// The screen for `to`: the review lands on the cursor's line in the file in view.
@@ -828,7 +835,6 @@ impl Editor {
                 mode::Press::Other(c) => {
                     match c {
                         'e' if self.in_sidebar && !self.open.is_empty() => self.leave_sidebar(),
-                        'p' if self.previewing() => self.toggle_preview(),
                         _ => {}
                     }
                     return Outcome::None;
@@ -857,6 +863,11 @@ impl Editor {
         }
         if self.previewing() && self.window_key(key) {
             return Outcome::None;
+        }
+        if self.previewing()
+            && let Some(outcome) = self.preview_space_key(key)
+        {
+            return outcome;
         }
         if let Some(p) = self.open.get_mut(self.cur).and_then(|o| o.preview.as_mut()) {
             match p.key(key) {
@@ -923,6 +934,38 @@ impl Editor {
         let action = self.keys.press(&mut open.buf, key, view);
         self.act(action);
         true
+    }
+
+    /// Runs `space` and the keys after it through the text's keys, over the markdown
+    /// preview, leaving out what works on the text. `None` for any other key.
+    fn preview_space_key(&mut self, key: KeyEvent) -> Option<Outcome> {
+        let pending = self.keys.pending();
+        let name = keymap::name(&key)?;
+        if !(pending.is_empty() && name == "space" || pending.starts_with("space")) {
+            return None;
+        }
+        let seq = if pending.is_empty() {
+            name
+        } else {
+            format!("{pending} {name}")
+        };
+        if !preview_has_key(&seq) {
+            self.keys.cancel();
+            return Some(Outcome::None);
+        }
+        let open = self.open.get_mut(self.cur)?;
+        let view = View {
+            height: self.height,
+            hidden: &[],
+            wrap: None,
+        };
+        match self.keys.press(&mut open.buf, key, view) {
+            Action::Mode(to) if self.modes.contains(&to) => Some(self.switch(to)),
+            action => {
+                self.act(action);
+                Some(Outcome::None)
+            }
+        }
     }
 
     /// Does what a key asked of the screen.
@@ -1362,6 +1405,23 @@ mod tests {
         e.open("b.txt", 1).unwrap();
         press(&mut e, "i<space>m<esc>");
         assert_eq!(e.current().unwrap().text.to_string(), " mx\n");
+    }
+
+    #[test]
+    fn a_preview_has_the_editors_space_menu_less_what_works_on_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "# Title\n").unwrap();
+        let mut e = Editor::new(dir.path());
+        e.open("a.md", 1).unwrap();
+        press(&mut e, "<space>p<space>");
+        let keys: Vec<String> = e.pending_menu().into_iter().map(|(k, _)| k).collect();
+        assert_eq!(keys, ["f", "o", "/", "e", "b", "m", "p", "d"]);
+        press(&mut e, "c");
+        assert_eq!(e.current().unwrap().text.to_string(), "# Title\n");
+        press(&mut e, "<space>p");
+        assert!(!e.previewing());
+        press(&mut e, "<space>p<space>e");
+        assert!(e.in_sidebar);
     }
 
     fn press_last(e: &mut Editor, keys: &str) -> Outcome {
