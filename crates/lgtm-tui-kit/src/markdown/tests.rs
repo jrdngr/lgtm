@@ -76,7 +76,7 @@ fn quotes_keep_their_bar_on_every_line_between_paragraphs() {
 }
 
 #[test]
-fn tables_line_up_their_columns_and_wrap_cells_that_cannot_fit() {
+fn tables_line_up_their_columns_with_rules_between_rows_and_wrap_cells_that_cannot_fit() {
     let md = "| name | n |\n|---|--:|\n| alpha | 1 |\n| b | 22 |\n";
     assert_eq!(
         texts(md, 40),
@@ -84,6 +84,7 @@ fn tables_line_up_their_columns_and_wrap_cells_that_cannot_fit() {
             " name  │   n",
             "───────┼─────",
             " alpha │   1",
+            "───────┼─────",
             " b     │  22",
         ]
     );
@@ -96,6 +97,7 @@ fn tables_line_up_their_columns_and_wrap_cells_that_cannot_fit() {
             "─────┼─────",
             " alp │   1",
             " ha  │",
+            "─────┼─────",
             " b   │  22",
         ]
     );

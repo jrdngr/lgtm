@@ -107,11 +107,12 @@ impl Table {
                 }
                 out.push((line, src));
             }
-            if r == 0 {
+            // A rule under each row but the last.
+            if r + 1 < self.rows.len() {
                 let rule: Vec<String> = widths.iter().map(|w| "─".repeat(w + 2)).collect();
                 out.push((
                     vec![Run::new(rule.join("┼"), theme::fg(HAIR).bg(BG))],
-                    self.src + 1,
+                    self.src + r + 1,
                 ));
             }
         }
