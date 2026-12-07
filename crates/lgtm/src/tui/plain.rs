@@ -135,7 +135,7 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                                     pane.get_or_insert_with(|| Pane::new(&root));
                                     on_issues = true;
                                 }
-                                edit::Outcome::Review(..) => {
+                                edit::Outcome::Review(..) | edit::Outcome::Revisions => {
                                     e.notice = Some("not in a jj or git repo".into());
                                 }
                                 edit::Outcome::Mention(text) => match mention::send(text) {

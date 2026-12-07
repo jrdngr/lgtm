@@ -91,6 +91,7 @@ const MORE: &[(&str, &str)] = &[
     ("space i", "indent guides"),
     ("space a", "send to agent"),
     ("space p", "markdown preview"),
+    ("space j", "revisions"),
     ("space x", "toggle checkbox"),
     ("S-tab", "markdown table cell, footnote"),
 ];
@@ -105,6 +106,7 @@ pub fn preview_groups() -> Vec<Group> {
             ("g g  g e", "top, bottom"),
             ("space p  Esc", "back to the text"),
             ("space m", "mode"),
+            ("space j", "revisions"),
             ("C-w v  C-w s", "split right, below"),
             ("C-w <  C-w >", "move divider"),
             ("click", "open a link"),

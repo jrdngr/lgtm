@@ -393,6 +393,11 @@ impl App {
                     }
                     Event::Mouse(_) if self.help.is_some() => {}
                     Event::Mouse(ev) => match self.screen {
+                        Screen::Editor if self.drawer.contains(ev.column, ev.row) => {
+                            let outcome = self.drawer.mouse(ev);
+                            self.drawer_outcome(outcome);
+                        }
+                        Screen::Editor if self.drawer.is_open() => {}
                         Screen::Editor => self.buffers.mouse(ev),
                         Screen::Review if self.drawer.contains(ev.column, ev.row) => {
                             let outcome = self.drawer.mouse(ev);
@@ -626,6 +631,15 @@ impl App {
             self.back();
             return false;
         }
+        if self.screen == Screen::Editor && self.drawer.is_open() {
+            if key.code == KeyCode::Char('?') && !self.drawer.typing() {
+                self.help = Some(help::Help::default());
+                return false;
+            }
+            let outcome = self.drawer.key(key);
+            self.drawer_outcome(outcome);
+            return false;
+        }
         if self.screen == Screen::Editor {
             if key.code == KeyCode::Char('?') && !self.buffers.typing() {
                 self.help = Some(help::Help::default());
@@ -662,6 +676,11 @@ impl App {
                 }
                 edit::Outcome::Issues => {
                     self.show_issues(None);
+                    false
+                }
+                edit::Outcome::Revisions => {
+                    let wc = self.drawer.picker.working_copy_id();
+                    self.drawer.show(wc.as_deref());
                     false
                 }
                 edit::Outcome::Quit => true,
@@ -716,7 +735,12 @@ impl App {
     /// Acts on what a key or click in the revisions drawer asked for.
     fn drawer_outcome(&mut self, outcome: drawer::Outcome) {
         match outcome {
-            drawer::Outcome::Open(target) => self.open(target),
+            drawer::Outcome::Open(target) => {
+                if self.screen == Screen::Editor {
+                    self.review_back = Some(Screen::Editor);
+                }
+                self.open(target);
+            }
             drawer::Outcome::Versions(revs) => {
                 for rev in revs {
                     self.loader.versions(rev);
@@ -738,6 +762,18 @@ impl App {
     fn draw(&mut self, c: &mut Canvas) {
         if self.screen == Screen::Issues {
             self.draw_issues(c);
+            return;
+        }
+        if self.screen == Screen::Editor && self.drawer.is_open() {
+            self.drawer.busy = self
+                .busy
+                .map(|(doing, since)| format!("{} {doing}…", spinner(since)));
+            frame::draw_editor_with_drawer(
+                c,
+                &mut self.buffers,
+                &mut self.drawer,
+                self.help.as_mut(),
+            );
             return;
         }
         if self.screen == Screen::Editor {

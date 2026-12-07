@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 
 use super::paint::Canvas;
 use super::theme::{self, ACCENT, BG, PANEL};
-use super::{edit, help, keybar, mention};
+use super::{drawer, edit, help, keybar, mention};
 
 /// Paints the background and the top bar with `lgtm`, then `left`, on it, and `right` on its
 /// right, wrapping onto more rows when they don't fit. Returns the body between it and a key
@@ -69,5 +69,41 @@ pub(super) fn draw_editor(
     }
     if let Some(h) = help {
         h.draw(c, body, &e.help_groups());
+    }
+}
+
+/// The editor with the revisions drawer open over its file tree's side, and the drawer's keys.
+pub(super) fn draw_editor_with_drawer(
+    c: &mut Canvas,
+    e: &mut edit::Editor,
+    d: &mut drawer::Drawer,
+    help: Option<&mut help::Help>,
+) {
+    let bottom = c.area.bottom().saturating_sub(1);
+    let (left, mut right) = e.title();
+    if let Some(n) = &d.notice {
+        right = vec![Piece::new(2, n.clone(), theme::fg(theme::RED).bg(PANEL))];
+    }
+    let prompt = d.prompt();
+    let hints = d.hints();
+    let badge = Some(e.badge());
+    let foot = match prompt {
+        Some(_) => 1,
+        None => keybar::rows(c.area.width, badge, &hints),
+    };
+    let Some(body) = frame(c, left, &right, foot) else {
+        return;
+    };
+    e.draw(c, drawer::Drawer::beside(body));
+    d.draw(c, body);
+    match prompt {
+        Some(text) => keybar::prompt(c, bottom, &text, &[]),
+        None => {
+            keybar::draw_badged(c, bottom, badge, &hints);
+        }
+    }
+    keybar::menu(c, body, &d.leader_menu());
+    if let Some(h) = help {
+        h.draw(c, body, &drawer::help_groups(d.picker.git));
     }
 }

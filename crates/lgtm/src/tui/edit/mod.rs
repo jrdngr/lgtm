@@ -43,6 +43,8 @@ pub enum Outcome {
     Mention(String),
     /// Go to the issues screen.
     Issues,
+    /// Open the revisions drawer.
+    Revisions,
 }
 
 /// A buffer with where it's scrolled to and its colors.
@@ -835,6 +837,7 @@ impl Editor {
                 mode::Press::Other(c) => {
                     match c {
                         'e' if self.in_sidebar && !self.open.is_empty() => self.leave_sidebar(),
+                        'j' => return Outcome::Revisions,
                         _ => {}
                     }
                     return Outcome::None;
@@ -900,6 +903,9 @@ impl Editor {
         if inserting {
             self.after_insert_key(&key);
         }
+        if action == Action::Revisions {
+            return Outcome::Revisions;
+        }
         if let Action::Mode(to) = action {
             if !self.modes.contains(&to) {
                 return Outcome::None;
@@ -961,6 +967,7 @@ impl Editor {
         };
         match self.keys.press(&mut open.buf, key, view) {
             Action::Mode(to) if self.modes.contains(&to) => Some(self.switch(to)),
+            Action::Revisions => Some(Outcome::Revisions),
             action => {
                 self.act(action);
                 Some(Outcome::None)
@@ -987,7 +994,7 @@ impl Editor {
             Action::CycleFile { forward } => self.cycle_file(forward),
             Action::Preview => self.toggle_preview(),
             Action::Code(code) => self.code(code),
-            Action::Mode(_) | Action::SendToAgent => {}
+            Action::Mode(_) | Action::SendToAgent | Action::Revisions => {}
             Action::Sidebar => {
                 self.files = true;
                 self.in_sidebar = true;
@@ -1393,7 +1400,10 @@ mod tests {
         let mut e = Editor::new(dir.path());
         e.browse();
         press(&mut e, "<space>");
-        assert_eq!(e.pending_menu(), [("m".to_string(), "mode")]);
+        assert_eq!(
+            e.pending_menu(),
+            [("j".to_string(), "revisions"), ("m".to_string(), "mode")]
+        );
         let out = press_last(&mut e, "mr");
         assert!(matches!(out, Outcome::Review(p, 0, _) if p.is_empty()));
         e.open("a.md", 1).unwrap();
@@ -1415,13 +1425,27 @@ mod tests {
         e.open("a.md", 1).unwrap();
         press(&mut e, "<space>p<space>");
         let keys: Vec<String> = e.pending_menu().into_iter().map(|(k, _)| k).collect();
-        assert_eq!(keys, ["f", "o", "/", "e", "b", "m", "p", "d"]);
+        assert_eq!(keys, ["f", "o", "/", "e", "b", "m", "p", "j", "d"]);
         press(&mut e, "c");
         assert_eq!(e.current().unwrap().text.to_string(), "# Title\n");
         press(&mut e, "<space>p");
         assert!(!e.previewing());
         press(&mut e, "<space>p<space>e");
         assert!(e.in_sidebar);
+    }
+
+    #[test]
+    fn space_j_asks_for_the_revisions_from_the_text_the_tree_and_a_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "# Title\n").unwrap();
+        let mut e = Editor::new(dir.path());
+        e.browse();
+        assert!(matches!(press_last(&mut e, "<space>j"), Outcome::Revisions));
+        e.open("a.md", 1).unwrap();
+        e.in_sidebar = false;
+        assert!(matches!(press_last(&mut e, "<space>j"), Outcome::Revisions));
+        press(&mut e, "<space>p");
+        assert!(matches!(press_last(&mut e, "<space>j"), Outcome::Revisions));
     }
 
     fn press_last(e: &mut Editor, keys: &str) -> Outcome {

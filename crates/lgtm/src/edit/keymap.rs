@@ -116,6 +116,8 @@ pub enum Cmd {
     ToggleCheck,
     /// Shows a markdown file rendered, or its text again.
     Preview,
+    /// Opens the revisions drawer.
+    Revisions,
     /// Comments the selection's lines out, or back in.
     ToggleComment,
     /// Asks the file's language server.
@@ -423,6 +425,7 @@ pub const BINDS: &[Bind] = &[
     b("space c", ToggleComment, Both, "toggle comment"),
     b("space x", ToggleCheck, Both, "toggle checkbox"),
     b("space p", Preview, Both, "markdown preview"),
+    b("space j", Revisions, Both, "revisions"),
     b("g d", Code(Code::Definition), Both, "definition"),
     b("g y", Code(Code::TypeDefinition), Both, "type definition"),
     b("g i", Code(Code::Implementation), Both, "implementation"),

@@ -166,6 +166,7 @@ impl Editor {
             if self.in_sidebar && !self.open.is_empty() {
                 extra.push(('e', "file tree"));
             }
+            extra.push(('j', "revisions"));
             return self.leader.menu(&self.modes, &extra);
         }
         let pending = self.keys.pending();

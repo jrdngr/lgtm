@@ -182,6 +182,15 @@ impl Picker {
     }
 
     /// Clears the range and puts the cursor on the commit `id`, when the log has it.
+    /// The working copy's commit id, once the log is loaded.
+    pub fn working_copy_id(&self) -> Option<String> {
+        self.rows
+            .iter()
+            .filter_map(|r| r.commit.as_ref())
+            .find(|c| c.working_copy)
+            .map(|c| c.commit_id.clone())
+    }
+
     pub fn focus(&mut self, id: &str) {
         self.clear_ranges();
         let at = self
