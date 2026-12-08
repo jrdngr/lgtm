@@ -256,6 +256,8 @@ pub enum Code {
     },
     /// Every problem the servers found.
     Problems,
+    /// The fixes and refactors at the cursor.
+    Actions,
 }
 
 /// The lists `space` opens to pick from.
@@ -432,6 +434,7 @@ pub const BINDS: &[Bind] = &[
     b("g r", Code(Code::References), Both, "references"),
     b("space k", Code(Code::Hover), Both, "hover"),
     b("space d", Code(Code::Problems), Both, "problems"),
+    b("space .", Code(Code::Actions), Both, "code actions"),
     b(
         "] d",
         Code(Code::Problem { forward: true }),

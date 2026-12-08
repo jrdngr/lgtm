@@ -1,5 +1,6 @@
 //! The editor screen: open buffers, the one in view, the `:` command line, and the keys.
 
+mod actions;
 mod click;
 use lgtm_tui_kit::clipboard;
 mod code;
@@ -191,11 +192,13 @@ pub struct Editor {
     hover: Option<code::Hover>,
     /// Completions for the word being typed, under it.
     menu: Option<complete::Menu>,
+    /// Code actions to pick from, under the cursor.
+    actions: Option<actions::Actions>,
 }
 
 /// The `space` keys that work on the text, so the markdown preview leaves them out.
 const TEXT_ONLY: &[&str] = &[
-    "space a", "space c", "space x", "space k", "space w", "space i",
+    "space a", "space c", "space x", "space k", "space w", "space i", "space .",
 ];
 
 /// Whether the `space` keys `seq` do anything over the markdown preview.
@@ -236,6 +239,7 @@ impl Editor {
             servers,
             hover: None,
             menu: None,
+            actions: None,
             notice: failed,
         }
     }
@@ -817,7 +821,7 @@ impl Editor {
         if let Some(o) = self.open.get_mut(self.cur) {
             o.loose = false;
         }
-        if self.hover_key(&key) {
+        if self.hover_key(&key) || self.actions_key(&key) {
             return Outcome::None;
         }
         if self.finder.is_none() && !self.in_sidebar && self.command_key(&key) {

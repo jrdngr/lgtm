@@ -1,4 +1,5 @@
-//! Boxes over the text at the cursor: a hover's text, and the completion menu.
+//! Boxes over the text at the cursor: a hover's text, the completion menu, and the code
+//! actions.
 
 use lgtm_tui_kit::markdown;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -9,7 +10,7 @@ use super::Editor;
 use super::complete::ROWS;
 use crate::edit::wrap::column;
 use crate::tui::paint::Canvas;
-use crate::tui::theme::{self, BG, FG, HAIR, PANEL, SEL};
+use crate::tui::theme::{self, BG, FG, HAIR, MUTED, PANEL, SEL};
 
 /// The widest a hover's box gets, with its border.
 const HOVER_WIDTH: u16 = 84;
@@ -53,7 +54,11 @@ impl Editor {
 
     /// Draws the hover or the completion menu, in the text's area `body`.
     pub(super) fn draw_popups(&mut self, c: &mut Canvas, body: Rect) {
-        if let Some(at) = self.menu.as_ref().map(|m| m.from) {
+        if let Some(at) = self.actions.as_ref().map(|a| a.at) {
+            if let Some(cell) = self.cell_of(at) {
+                self.draw_actions(c, body, cell);
+            }
+        } else if let Some(at) = self.menu.as_ref().map(|m| m.from) {
             if let Some(cell) = self.cell_of(at) {
                 self.draw_menu(c, body, cell);
             }
@@ -126,6 +131,36 @@ impl Editor {
             c.put(x + 2, ly, &label, theme::fg(FG).bg(bg));
             let kx = x + 2 + label_w as u16 + 1;
             c.put(kx, ly, it.kind, theme::fg(kind_color(it.kind)).bg(bg));
+        }
+    }
+}
+
+impl Editor {
+    fn draw_actions(&mut self, c: &mut Canvas, body: Rect, (cx, cy): (u16, u16)) {
+        let Some(a) = self.actions.as_ref() else {
+            return;
+        };
+        let top = (a.sel + 1).saturating_sub(ROWS);
+        let shown: Vec<usize> = (top..a.items.len()).take(ROWS).collect();
+        let title_w = shown
+            .iter()
+            .map(|&n| a.items[n].title.chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(HOVER_WIDTH as usize - 8);
+        let w = (title_w as u16 + 7).min(body.width);
+        let h = shown.len() as u16 + 2;
+        let (x, y) = place(body, (cx, cy), w, h);
+        frame(c, x, y, w, h);
+        for (row, &n) in shown.iter().enumerate() {
+            let ly = y + 1 + row as u16;
+            let bg = if a.sel == n { SEL } else { PANEL };
+            c.fill(x + 1, ly, w - 2, bg);
+            if n < 9 {
+                c.put(x + 2, ly, &(n + 1).to_string(), theme::fg(MUTED).bg(bg));
+            }
+            let title: String = a.items[n].title.chars().take(title_w).collect();
+            c.put(x + 4, ly, &title, theme::fg(FG).bg(bg));
         }
     }
 }

@@ -21,6 +21,8 @@ pub struct Servers {
     hover: Option<u64>,
     goto: Option<u64>,
     pub(super) complete: Option<u64>,
+    pub(super) actions: Option<u64>,
+    pub(super) resolve: Option<u64>,
     /// When the editor started, for the busy spinner.
     born: std::time::Instant,
 }
@@ -35,6 +37,8 @@ impl Servers {
             hover: None,
             goto: None,
             complete: None,
+            actions: None,
+            resolve: None,
             born: std::time::Instant::now(),
         };
         (servers, failed)
@@ -141,6 +145,23 @@ impl Editor {
                 self.servers.complete = None;
                 self.completed(items, incomplete, enc);
             }
+            Event::Actions {
+                ticket,
+                actions,
+                enc,
+            } if self.servers.actions == Some(ticket) => {
+                self.servers.actions = None;
+                self.offered(actions, enc);
+            }
+            Event::Resolved {
+                ticket,
+                action,
+                enc,
+            } if self.servers.resolve == Some(ticket) => {
+                self.servers.resolve = None;
+                self.resolved(action, enc);
+            }
+            Event::ApplyEdit { edits, enc } => self.apply_edits(&edits, enc),
             Event::Notice(n) => self.notice = Some(n),
             _ => {}
         }
@@ -173,6 +194,7 @@ impl Editor {
             Code::TypeDefinition => self.servers.goto = lsp.goto(at, Goto::TypeDefinition),
             Code::Implementation => self.servers.goto = lsp.goto(at, Goto::Implementation),
             Code::References => self.servers.goto = lsp.goto(at, Goto::References),
+            Code::Actions => self.ask_actions(),
             Code::Problem { .. } | Code::Problems => {}
         }
     }
@@ -223,7 +245,7 @@ impl Editor {
     }
 
     /// What the editor calls the file at `path`: its path in the workspace when it's in it.
-    fn name_for(&self, path: &Path) -> String {
+    pub(super) fn name_for(&self, path: &Path) -> String {
         if let Some(o) = self.open.iter().find(|o| o.real == path) {
             return o.buf.name.clone();
         }

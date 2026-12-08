@@ -74,6 +74,7 @@ const CODE: &[(&str, &str)] = &[
     ("g r", "references"),
     ("space k", "hover"),
     ("space d", "problems"),
+    ("space .", "code actions"),
     ("] d  [ d", "next, previous problem"),
     ("C-x", "complete, in insert mode"),
 ];

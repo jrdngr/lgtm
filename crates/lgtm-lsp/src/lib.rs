@@ -18,7 +18,7 @@ use ropey::Rope;
 use serde_json::{Value, json};
 
 pub use config::Config;
-pub use parse::{Diagnostic, Item, Location, Severity};
+pub use parse::{Action, Diagnostic, FileEdit, Item, Location, Severity};
 pub use pos::{Encoding, Pos, Range};
 
 use client::{Client, Incoming};
@@ -71,6 +71,22 @@ pub enum Event {
         ticket: u64,
         items: Vec<Item>,
         incomplete: bool,
+        enc: Encoding,
+    },
+    Actions {
+        ticket: u64,
+        actions: Vec<Action>,
+        enc: Encoding,
+    },
+    /// An action filled in with its edits. `None` when the server sent nothing usable.
+    Resolved {
+        ticket: u64,
+        action: Option<Action>,
+        enc: Encoding,
+    },
+    /// Edits a server asked to make, after running a command.
+    ApplyEdit {
+        edits: Vec<FileEdit>,
         enc: Encoding,
     },
     /// A file's diagnostics changed.
@@ -245,6 +261,76 @@ impl Lsp {
         })
     }
 
+    /// Asks for the fixes and refactors over chars `at.at..to`, with the diagnostics there.
+    pub fn code_actions(&mut self, at: At, to: usize) -> Option<u64> {
+        self.sync(at.path, at.text, at.version);
+        let s = self.ready_server(at.path)?;
+        let enc = s.enc;
+        let range = Range {
+            start: pos::to_pos(at.text, at.at, enc),
+            end: pos::to_pos(at.text, to, enc),
+        };
+        let (first, last) = (range.start.line, range.end.line);
+        let here: Vec<Value> = self
+            .diagnostics(at.path)
+            .iter()
+            .filter(|d| d.range.start.line <= last && d.range.end.line >= first)
+            .map(|d| d.raw.clone())
+            .collect();
+        let params = json!({
+            "textDocument": {"uri": uri::from_path(at.path)},
+            "range": {"start": range.start.json(), "end": range.end.json()},
+            "context": {"diagnostics": here, "triggerKind": 1},
+        });
+        let ticket = self.take_ticket();
+        self.ready_server(at.path)?.request(
+            "textDocument/codeAction",
+            params,
+            Ask::Actions(ticket),
+        );
+        Some(ticket)
+    }
+
+    /// Asks the file's server to fill in `action`'s edits.
+    pub fn resolve(&mut self, path: &Path, action: &Action) -> Option<u64> {
+        let ticket = self.take_ticket();
+        self.ready_server(path)?.request(
+            "codeAction/resolve",
+            action.raw.clone(),
+            Ask::Resolve(ticket),
+        );
+        Some(ticket)
+    }
+
+    /// Runs a command, as a code action names it, on the file's server.
+    pub fn execute(&mut self, path: &Path, command: &Value) {
+        let params = json!({
+            "command": command["command"],
+            "arguments": command.get("arguments").cloned().unwrap_or(json!([])),
+        });
+        if let Some(s) = self.ready_server(path) {
+            s.request("workspace/executeCommand", params, Ask::Execute);
+        }
+    }
+
+    fn take_ticket(&mut self) -> u64 {
+        self.next_ticket += 1;
+        self.next_ticket - 1
+    }
+
+    /// The file's server, once its handshake is done.
+    fn ready_server(&mut self, path: &Path) -> Option<&mut Server> {
+        let n = self.docs.get(path)?.server;
+        let s = self.servers[n].as_mut()?;
+        if !s.ready {
+            let name = s.name.clone();
+            self.events
+                .push(Event::Notice(format!("{name} is starting")));
+            return None;
+        }
+        self.servers[n].as_mut()
+    }
+
     /// Whether typing `c` in the file should ask for completions.
     pub fn triggers(&self, path: &Path, c: char) -> bool {
         self.docs
@@ -334,7 +420,11 @@ impl Lsp {
         };
         let method = msg.get("method").and_then(Value::as_str);
         match (method, msg.get("id")) {
-            (Some(method), Some(id)) => s.answer(method, id.clone(), &msg["params"]),
+            (Some(method), Some(id)) => {
+                if let Some(e) = s.answer(method, id.clone(), &msg["params"]) {
+                    self.events.push(e);
+                }
+            }
             (Some(method), None) => {
                 let params = &msg["params"];
                 if method == "textDocument/publishDiagnostics" {

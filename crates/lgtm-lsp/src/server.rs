@@ -16,6 +16,10 @@ pub enum Ask {
     Hover(u64),
     Goto(u64, Goto),
     Completion(u64),
+    Actions(u64),
+    Resolve(u64),
+    /// A command run; its edits come as `workspace/applyEdit`.
+    Execute,
 }
 
 pub struct Server {
@@ -74,8 +78,15 @@ impl Server {
         self.progress.values().next().map(|(_, text)| text.clone())
     }
 
-    /// Answers a request from the server.
-    pub fn answer(&mut self, method: &str, id: Value, params: &Value) {
+    /// Answers a request from the server. Edits it asks to make come back as an event.
+    pub fn answer(&mut self, method: &str, id: Value, params: &Value) -> Option<Event> {
+        if method == "workspace/applyEdit" {
+            self.client.respond(id, json!({"applied": true}));
+            return Some(Event::ApplyEdit {
+                edits: parse::workspace_edit(&params["edit"]),
+                enc: self.enc,
+            });
+        }
         match method {
             "workspace/configuration" => {
                 let n = params["items"].as_array().map_or(0, Vec::len);
@@ -88,9 +99,9 @@ impl Server {
             | "client/registerCapability"
             | "client/unregisterCapability"
             | "window/showMessageRequest" => self.client.respond(id, Value::Null),
-            "workspace/applyEdit" => self.client.respond(id, json!({"applied": false})),
             _ => self.client.refuse(id, -32601, "not supported"),
         }
+        None
     }
 
     /// Takes a notification other than diagnostics.
@@ -173,6 +184,20 @@ impl Server {
                     enc: self.enc,
                 })
             }
+            Ask::Actions(ticket) => Some(Event::Actions {
+                ticket,
+                actions: parse::actions(result),
+                enc: self.enc,
+            }),
+            Ask::Resolve(ticket) => {
+                let action = parse::actions(&Value::Array(vec![result.clone()])).pop();
+                Some(Event::Resolved {
+                    ticket,
+                    action,
+                    enc: self.enc,
+                })
+            }
+            Ask::Execute => None,
         }
     }
 
@@ -217,7 +242,12 @@ fn initialize(lang: &Lang, root: &Path) -> Value {
         "capabilities": {
             "general": {"positionEncodings": ["utf-8", "utf-16"]},
             "window": {"workDoneProgress": true},
-            "workspace": {"configuration": true, "workspaceFolders": true},
+            "workspace": {
+                "configuration": true,
+                "workspaceFolders": true,
+                "applyEdit": true,
+                "workspaceEdit": {"documentChanges": true},
+            },
             "textDocument": {
                 "synchronization": {"didSave": true},
                 "publishDiagnostics": {"versionSupport": false},
@@ -233,6 +263,15 @@ fn initialize(lang: &Lang, root: &Path) -> Value {
                 "typeDefinition": goto,
                 "implementation": goto,
                 "references": {},
+                "codeAction": {
+                    "codeActionLiteralSupport": {"codeActionKind": {"valueSet": [
+                        "", "quickfix", "refactor", "refactor.extract", "refactor.inline",
+                        "refactor.rewrite", "source", "source.organizeImports",
+                    ]}},
+                    "isPreferredSupport": true,
+                    "dataSupport": true,
+                    "resolveSupport": {"properties": ["edit"]},
+                },
             },
         },
     });

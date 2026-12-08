@@ -21,6 +21,8 @@ pub struct Diagnostic {
     pub severity: Severity,
     pub message: String,
     pub source: Option<String>,
+    /// As the server sent it, to send back with a request for code actions.
+    pub raw: Value,
 }
 
 pub fn diagnostics(v: &Value) -> Vec<Diagnostic> {
@@ -37,6 +39,7 @@ pub fn diagnostics(v: &Value) -> Vec<Diagnostic> {
                 },
                 message: d.get("message")?.as_str()?.to_string(),
                 source: d.get("source").and_then(Value::as_str).map(str::to_string),
+                raw: d.clone(),
             })
         })
         .collect()
@@ -236,6 +239,98 @@ fn kind_name(kind: u64) -> &'static str {
     }
 }
 
+/// The text edits a workspace edit makes to one file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileEdit {
+    pub path: PathBuf,
+    pub edits: Vec<(Range, String)>,
+}
+
+/// A fix or refactor a server offers at a spot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    pub title: String,
+    /// Edits it makes. `None` when it's to be resolved first.
+    pub edit: Option<Vec<FileEdit>>,
+    /// A command to run on the server once the edits are in.
+    pub command: Option<Value>,
+    /// The server's own copy, to send back to resolve it.
+    pub raw: Value,
+}
+
+/// The code actions in an answer, the server's preferred ones first.
+pub fn actions(v: &Value) -> Vec<Action> {
+    let list = v.as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut out: Vec<(bool, Action)> = list
+        .iter()
+        .filter(|a| a.get("disabled").is_none())
+        .filter_map(|a| {
+            let title = a.get("title")?.as_str()?.to_string();
+            // A bare command has the command's name where an action has a command.
+            if a.get("command").is_some_and(Value::is_string) {
+                return Some((
+                    false,
+                    Action {
+                        title,
+                        edit: Some(vec![]),
+                        command: Some(a.clone()),
+                        raw: a.clone(),
+                    },
+                ));
+            }
+            let preferred = a.get("isPreferred").and_then(Value::as_bool) == Some(true);
+            Some((
+                preferred,
+                Action {
+                    title,
+                    edit: a.get("edit").map(workspace_edit),
+                    command: a.get("command").cloned(),
+                    raw: a.clone(),
+                },
+            ))
+        })
+        .collect();
+    out.sort_by_key(|(preferred, _)| !preferred);
+    out.into_iter().map(|(_, a)| a).collect()
+}
+
+/// A workspace edit's text edits, by file. Creating, renaming and deleting files is left out.
+pub fn workspace_edit(v: &Value) -> Vec<FileEdit> {
+    let mut out = vec![];
+    if let Some(changes) = v.get("changes").and_then(Value::as_object) {
+        for (uri, edits) in changes {
+            if let Some(path) = uri::to_path(uri) {
+                out.push(FileEdit {
+                    path,
+                    edits: text_edits(edits),
+                });
+            }
+        }
+    }
+    for change in v
+        .get("documentChanges")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let path = change["textDocument"]["uri"]
+            .as_str()
+            .and_then(uri::to_path);
+        if let Some(path) = path {
+            out.push(FileEdit {
+                path,
+                edits: text_edits(&change["edits"]),
+            });
+        }
+    }
+    out
+}
+
+fn text_edits(v: &Value) -> Vec<(Range, String)> {
+    let list = v.as_array().map(Vec::as_slice).unwrap_or_default();
+    list.iter().filter_map(edit_of).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,5 +385,33 @@ mod tests {
         assert_eq!(i.edit.as_ref().unwrap().1, "push(value)");
         assert_eq!(i.more[0].1, "use x;\n");
         assert_eq!(strip_snippet(r"a\$b ${2:{x}} $10"), "a$b {x} ");
+    }
+
+    #[test]
+    fn actions_put_preferred_ones_first_and_read_both_edit_shapes() {
+        let edit = |text: &str| {
+            json!({"range": {"start": {"line": 0, "character": 0},
+            "end": {"line": 0, "character": 0}}, "newText": text})
+        };
+        let got = actions(&json!([
+            {"title": "Extract", "kind": "refactor", "data": {"id": 1}},
+            {"title": "Import", "isPreferred": true,
+             "edit": {"documentChanges": [{"textDocument": {"uri": "file:///r/a.rs", "version": 3},
+                                           "edits": [edit("use x;\n")]}]}},
+            {"title": "Run", "command": "x.run", "arguments": [1]},
+            {"title": "Off", "disabled": {"reason": "no"}},
+            {"title": "Fix", "edit": {"changes": {"file:///r/b.rs": [edit("y")]}}},
+        ]));
+        let titles: Vec<&str> = got.iter().map(|a| a.title.as_str()).collect();
+        assert_eq!(titles, ["Import", "Extract", "Run", "Fix"]);
+        let import = got[0].edit.as_ref().unwrap();
+        assert_eq!(import[0].path, PathBuf::from("/r/a.rs"));
+        assert_eq!(import[0].edits[0].1, "use x;\n");
+        assert!(got[1].edit.is_none());
+        assert_eq!(got[2].command.as_ref().unwrap()["command"], "x.run");
+        assert_eq!(
+            got[3].edit.as_ref().unwrap()[0].path,
+            PathBuf::from("/r/b.rs")
+        );
     }
 }
