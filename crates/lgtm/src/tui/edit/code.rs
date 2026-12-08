@@ -116,10 +116,13 @@ impl Editor {
         match event {
             Event::Hover { ticket, text } if self.servers.hover == Some(ticket) => {
                 self.servers.hover = None;
-                match (text, self.current()) {
-                    (Some(text), Some(b)) => {
+                // The cursor's problems come first, whole, as the line's end has room for
+                // only the start of one.
+                let parts: Vec<String> = self.cursor_problems().into_iter().chain(text).collect();
+                match (parts.is_empty(), self.current()) {
+                    (false, Some(b)) => {
                         self.hover = Some(Hover {
-                            text,
+                            text: parts.join("\n\n---\n\n"),
                             at: b.sel.head,
                             top: 0,
                         })
@@ -317,6 +320,27 @@ impl Editor {
         all.sort_by_key(|(s, _)| *s);
         let items = all.into_iter().map(|(_, it)| it).collect();
         self.finder = Some(Finder::found(&self.root, items));
+    }
+
+    /// The messages of the problems under the cursor, else of the one shown at its line's
+    /// end, as markdown that keeps their line breaks.
+    fn cursor_problems(&self) -> Vec<String> {
+        let Some(o) = self.open.get(self.cur) else {
+            return vec![];
+        };
+        let head = o.buf.sel.head;
+        let mut under: Vec<Problem> = o
+            .problems(&self.servers.lsp)
+            .into_iter()
+            .filter(|p| p.from <= head && head < p.to)
+            .collect();
+        if under.is_empty() {
+            under.extend(self.line_problem().map(|(_, p)| p));
+        }
+        under
+            .iter()
+            .map(|p| p.message.trim_end().replace('\n', "  \n"))
+            .collect()
     }
 
     /// The cursor's problem, else the worst on its line, for the end of the line.
