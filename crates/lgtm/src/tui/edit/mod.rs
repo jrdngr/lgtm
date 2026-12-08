@@ -986,7 +986,9 @@ impl Editor {
             Action::Command => self.prompt = Some(command::Prompt::new(command::Line::Command)),
             Action::Search => self.prompt = Some(command::Prompt::new(command::Line::Search)),
             Action::SelectMatches { split } => {
-                self.prompt = Some(command::Prompt::new(command::Line::Matches { split }))
+                let mut p = command::Prompt::new(command::Line::Matches { split });
+                p.before = self.current().map(|b| (b.sel, b.extra.clone()));
+                self.prompt = Some(p);
             }
             Action::Copy(text) => {
                 if let Err(e) = clipboard::copy(&text) {
@@ -1450,6 +1452,29 @@ mod tests {
         assert!(matches!(press_last(&mut e, "<space>j"), Outcome::Revisions));
         press(&mut e, "<space>p");
         assert!(matches!(press_last(&mut e, "<space>j"), Outcome::Revisions));
+    }
+
+    #[test]
+    fn s_shows_its_matches_as_the_pattern_is_typed_and_esc_brings_the_selection_back() {
+        let (_dir, mut e) = editor_on("ab ab b\n");
+        let sels = |e: &Editor| {
+            let b = e.current().unwrap();
+            let mut all: Vec<(usize, usize)> = std::iter::once(b.sel)
+                .chain(b.extra.iter().copied())
+                .map(|s| (s.from(), s.to()))
+                .collect();
+            all.sort();
+            all
+        };
+        press(&mut e, "%sb");
+        assert_eq!(sels(&e), [(1, 1), (4, 4), (6, 6)]);
+        press(&mut e, "<lt>");
+        // `b<` matches nothing yet, so the whole file shows selected again.
+        assert_eq!(sels(&e), [(0, 7)]);
+        press(&mut e, "<bs><esc>");
+        assert_eq!(sels(&e), [(0, 7)]);
+        press(&mut e, "sab<ret>");
+        assert_eq!(sels(&e), [(0, 1), (3, 4)]);
     }
 
     fn press_last(e: &mut Editor, keys: &str) -> Outcome {

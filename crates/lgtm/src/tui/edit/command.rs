@@ -5,6 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::path::Path;
 
 use super::{Editor, Outcome};
+use crate::edit::buffer::Sel;
 
 /// The commands, and what they do, for the menu over the command line.
 pub const COMMANDS: &[(&str, &str)] = &[
@@ -44,6 +45,9 @@ pub enum Line {
 pub struct Prompt {
     pub line: Line,
     pub text: String,
+    /// The selections before a pattern for `s` or `S`, which its matches show in place of
+    /// as it's typed, and which Esc brings back.
+    pub before: Option<(Sel, Vec<Sel>)>,
 }
 
 impl Prompt {
@@ -51,6 +55,7 @@ impl Prompt {
         Self {
             line,
             text: String::new(),
+            before: None,
         }
     }
 }
@@ -61,13 +66,24 @@ impl Editor {
             return Outcome::None;
         };
         match key.code {
-            KeyCode::Esc => self.prompt = None,
-            KeyCode::Backspace if p.text.is_empty() => self.prompt = None,
+            KeyCode::Esc => {
+                self.restore_selections();
+                self.prompt = None;
+            }
+            KeyCode::Backspace if p.text.is_empty() => {
+                self.restore_selections();
+                self.prompt = None;
+            }
             KeyCode::Backspace => {
                 p.text.pop();
+                self.preview_matches();
             }
-            KeyCode::Char(c) => p.text.push(c),
+            KeyCode::Char(c) => {
+                p.text.push(c);
+                self.preview_matches();
+            }
             KeyCode::Enter => {
+                self.restore_selections();
                 let Some(p) = self.prompt.take() else {
                     return Outcome::None;
                 };
@@ -93,6 +109,35 @@ impl Editor {
             _ => {}
         }
         Outcome::None
+    }
+
+    /// Puts back the selections a pattern for `s` or `S` started from.
+    fn restore_selections(&mut self) {
+        let Some((sel, extra)) = self.prompt.as_ref().and_then(|p| p.before.clone()) else {
+            return;
+        };
+        if let Some(open) = self.open.get_mut(self.cur) {
+            open.buf.sel = sel;
+            open.buf.extra = extra;
+            open.buf.clamp();
+        }
+    }
+
+    /// Shows what the pattern typed so far selects, or the selections it started from while
+    /// it selects nothing.
+    fn preview_matches(&mut self) {
+        self.restore_selections();
+        let Some(p) = self.prompt.as_ref() else {
+            return;
+        };
+        let (Line::Matches { split }, false) = (p.line, p.text.is_empty()) else {
+            return;
+        };
+        let text = p.text.clone();
+        if let Some(open) = self.open.get_mut(self.cur) {
+            // A pattern half typed may not parse or match yet: that's not news.
+            let _ = self.keys.select_matches(&mut open.buf, &text, split);
+        }
     }
 
     pub(super) fn run_command(&mut self, line: &str) -> Outcome {
