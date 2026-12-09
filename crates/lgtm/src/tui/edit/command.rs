@@ -1,147 +1,10 @@
 //! The editor's `:` commands.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
-
 use std::path::Path;
 
 use super::{Editor, Outcome};
-use crate::edit::buffer::Sel;
-
-/// The commands, and what they do, for the menu over the command line.
-pub const COMMANDS: &[(&str, &str)] = &[
-    ("e", "open a file"),
-    ("w", "save, or save as a path"),
-    ("wa", "save all"),
-    ("heat", "heat on the files"),
-    ("side", "files on the other side"),
-    ("q", "quit"),
-    ("q!", "quit, dropping unsaved edits"),
-    ("wq", "save and quit"),
-    ("wqa", "save all and quit"),
-    ("close", "close the file in view"),
-    ("wc", "save and close the file in view"),
-    ("close!", "close, dropping unsaved edits"),
-    ("reload", "read the file again, over edits"),
-    ("raw", "edit conflict markers as text"),
-    ("resolve", "resolve the file's conflicts"),
-    ("vsplit", "open in a pane to the right"),
-    ("split", "open in a pane below"),
-    ("N", "go to line N"),
-];
-
-/// Which line is being typed.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Line {
-    Command,
-    Search,
-    /// A pattern to select the matches of inside the selections, or to split them on.
-    Matches {
-        split: bool,
-    },
-    /// A new file's path, from the sidebar's folder.
-    New,
-}
-
-pub struct Prompt {
-    pub line: Line,
-    pub text: String,
-    /// The selections before a pattern for `s` or `S`, which its matches show in place of
-    /// as it's typed, and which Esc brings back.
-    pub before: Option<(Sel, Vec<Sel>)>,
-}
-
-impl Prompt {
-    pub fn new(line: Line) -> Self {
-        Self {
-            line,
-            text: String::new(),
-            before: None,
-        }
-    }
-}
 
 impl Editor {
-    pub(super) fn prompt_key(&mut self, key: KeyEvent) -> Outcome {
-        let Some(p) = self.prompt.as_mut() else {
-            return Outcome::None;
-        };
-        match key.code {
-            KeyCode::Esc => {
-                self.restore_selections();
-                self.prompt = None;
-            }
-            KeyCode::Backspace if p.text.is_empty() => {
-                self.restore_selections();
-                self.prompt = None;
-            }
-            KeyCode::Backspace => {
-                p.text.pop();
-                self.preview_matches();
-            }
-            KeyCode::Char(c) => {
-                p.text.push(c);
-                self.preview_matches();
-            }
-            KeyCode::Enter => {
-                self.restore_selections();
-                let Some(p) = self.prompt.take() else {
-                    return Outcome::None;
-                };
-                match p.line {
-                    Line::Command => return self.run_command(p.text.trim()),
-                    Line::Search if !p.text.is_empty() => {
-                        self.push_jump();
-                        if let Some(open) = self.open.get_mut(self.cur) {
-                            open.place = Some(super::Place::CenterIfHidden);
-                            let action = self.keys.search_for(&mut open.buf, &p.text);
-                            self.act(action);
-                        }
-                    }
-                    Line::Search => {}
-                    Line::Matches { split } if !p.text.is_empty() => {
-                        if let Some(open) = self.open.get_mut(self.cur) {
-                            let action = self.keys.select_matches(&mut open.buf, &p.text, split);
-                            self.act(action);
-                        }
-                    }
-                    Line::Matches { .. } => {}
-                    Line::New => self.new_file(p.text.trim()),
-                }
-            }
-            _ => {}
-        }
-        Outcome::None
-    }
-
-    /// Puts back the selections a pattern for `s` or `S` started from.
-    fn restore_selections(&mut self) {
-        let Some((sel, extra)) = self.prompt.as_ref().and_then(|p| p.before.clone()) else {
-            return;
-        };
-        if let Some(open) = self.open.get_mut(self.cur) {
-            open.buf.sel = sel;
-            open.buf.extra = extra;
-            open.buf.clamp();
-        }
-    }
-
-    /// Shows what the pattern typed so far selects, or the selections it started from while
-    /// it selects nothing.
-    fn preview_matches(&mut self) {
-        self.restore_selections();
-        let Some(p) = self.prompt.as_ref() else {
-            return;
-        };
-        let (Line::Matches { split }, false) = (p.line, p.text.is_empty()) else {
-            return;
-        };
-        let text = p.text.clone();
-        if let Some(open) = self.open.get_mut(self.cur) {
-            // A pattern half typed may not parse or match yet: that's not news.
-            let _ = self.keys.select_matches(&mut open.buf, &text, split);
-        }
-    }
-
     pub(super) fn run_command(&mut self, line: &str) -> Outcome {
         let (name, arg) = line.split_once(' ').unwrap_or((line, ""));
         let arg = Some(arg.trim()).filter(|a| !a.is_empty());
@@ -154,7 +17,7 @@ impl Editor {
                 self.split(arg, false);
                 return Outcome::None;
             }
-            "e" | "open" | "edit" => {
+            "e" | "open" | "o" | "edit" => {
                 match arg {
                     Some(path) => self.open_path(path),
                     None => self.pick(crate::edit::keymap::Pick::Files),
@@ -377,7 +240,7 @@ impl Editor {
 
     /// Makes the file `path` in the sidebar's folder, with the folders it needs, and opens
     /// it. A file that's there already just opens.
-    fn new_file(&mut self, path: &str) {
+    pub(super) fn new_file(&mut self, path: &str) {
         if path.is_empty() || path.ends_with('/') {
             return;
         }
@@ -417,30 +280,5 @@ impl Editor {
         } else {
             Outcome::Quit
         }
-    }
-
-    /// The bottom line while typing a command or a search.
-    pub fn prompt(&self) -> Option<String> {
-        let p = self.prompt.as_ref()?;
-        let start = match p.line {
-            Line::Command => ":",
-            Line::Search => "/",
-            Line::Matches { split: false } => "select: ",
-            Line::Matches { split: true } => "split: ",
-            Line::New => "new: ",
-        };
-        Some(format!("{start}{}", p.text))
-    }
-
-    /// The commands that start with what's typed.
-    pub fn command_menu(&self) -> Vec<(String, &'static str)> {
-        let Some(p) = self.prompt.as_ref().filter(|p| p.line == Line::Command) else {
-            return vec![];
-        };
-        COMMANDS
-            .iter()
-            .filter(|(c, _)| c.starts_with(p.text.as_str()))
-            .map(|&(c, what)| (c.to_string(), what))
-            .collect()
     }
 }

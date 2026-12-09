@@ -14,6 +14,7 @@ use super::objects;
 use super::ops::{self, Register};
 use super::repeat::{Entry, LastInsert};
 use super::surround;
+use super::search;
 
 /// The biggest count a command takes.
 const MAX_COUNT: usize = 100_000;
@@ -559,9 +560,8 @@ impl Keys {
             Cmd::Search => return Action::Search,
             Cmd::SearchNext => return self.next_match(b, true),
             Cmd::SearchPrev => return self.next_match(b, false),
-            Cmd::SearchSelection if b.len() > 0 => {
-                b.extra.clear();
-                self.search = Some(b.slice(b.sel.from(), b.sel.to() + 1));
+            Cmd::SearchSelection { words } if b.len() > 0 => {
+                self.search = Some(search::selection_pattern(b, words));
             }
             Cmd::Pick(pick) => return Action::Pick(pick),
             Cmd::Preview => return Action::Preview,
@@ -592,7 +592,7 @@ impl Keys {
                 }
                 b.drop_empty_checkpoint();
             }
-            Cmd::Delete | Cmd::Yank | Cmd::ToggleCase | Cmd::SearchSelection => {}
+            Cmd::Delete | Cmd::Yank | Cmd::ToggleCase | Cmd::SearchSelection { .. } => {}
         }
         Action::None
     }
@@ -669,32 +669,53 @@ impl Keys {
         Action::None
     }
 
-    /// Searches for `needle` from the cursor, and keeps it for `n` and `N`.
-    pub fn search_for(&mut self, b: &mut Buffer, needle: &str) -> Action {
-        self.search = Some(needle.to_string());
-        self.next_match(b, true)
+    /// What `y` yanked last.
+    pub fn yanked(&self) -> &str {
+        &self.register.text
+    }
+
+    /// Searches for `pattern` from the cursor, and keeps it for `n` and `N`.
+    pub fn search_for(&mut self, b: &mut Buffer, pattern: &str) -> Action {
+        self.search = Some(pattern.to_string());
+        self.find(b, pattern, true, false)
+    }
+
+    /// Selects the next match of `pattern` from the cursor, as a search being typed shows
+    /// it, without keeping it for `n` and `N`.
+    pub fn preview_search(&mut self, b: &mut Buffer, pattern: &str) {
+        let _ = self.find(b, pattern, true, false);
     }
 
     fn next_match(&mut self, b: &mut Buffer, forward: bool) -> Action {
-        let Some(needle) = self.search.clone() else {
+        let Some(pattern) = self.search.clone() else {
             return Action::None;
         };
-        let at = if forward { b.sel.to() } else { b.sel.from() };
-        match motion::search(b, at, &needle, forward) {
+        self.find(b, &pattern, forward, true)
+    }
+
+    /// Selects the next or previous match of `pattern`, and with `wraps` says so when it was
+    /// found around the end of the file.
+    fn find(&mut self, b: &mut Buffer, pattern: &str, forward: bool, wraps: bool) -> Action {
+        let re = match search::regex(pattern) {
+            Ok(re) => re,
+            Err(_) => return Action::Notice(format!("not a pattern: {pattern}")),
+        };
+        let Some(found) = search::find(b, &re, (b.sel.from(), b.sel.to()), forward) else {
+            return Action::Notice(format!("no match for {pattern}"));
+        };
+        if self.select() {
             // Select mode adds each match as a selection of its own.
-            Some((from, to)) if self.select() => {
-                b.extra.push(b.sel);
-                b.sel = Sel::new(from, to - 1);
-                self.tidy(b);
-                Action::None
-            }
-            Some((from, to)) => {
-                b.extra.clear();
-                self.take(b, (from, to - 1));
-                Action::None
-            }
-            None => Action::Notice(format!("no match for {needle}")),
+            b.extra.push(b.sel);
+            b.sel = Sel::new(found.from, found.to - 1);
+            self.tidy(b);
+        } else {
+            b.extra.clear();
+            self.take(b, (found.from, found.to - 1));
         }
+        if wraps && found.wrapped {
+            return Action::Notice("wrapped around document".into());
+        }
+        Action::None
     }
 
     /// Pastes `text`, from the system clipboard, after the selection.

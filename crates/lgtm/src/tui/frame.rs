@@ -54,9 +54,10 @@ pub(super) fn draw_editor(
         return;
     };
     e.draw(c, body);
-    if let Some(text) = prompt {
-        keybar::prompt(c, bottom, &text, &[]);
-        keybar::menu(c, body, &e.command_menu());
+    if let Some((text, cursor)) = prompt {
+        keybar::prompt_at(c, bottom, &text, cursor, &[]);
+        let (menu, picked) = e.command_menu();
+        keybar::menu_picked(c, body, &menu, picked);
         return;
     }
     keybar::draw_badged(c, bottom, badge, &hints);

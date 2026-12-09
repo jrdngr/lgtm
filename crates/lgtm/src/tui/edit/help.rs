@@ -70,7 +70,7 @@ const CURSORS: &[(&str, &str)] = &[
 pub const SEARCH: &[(&str, &str)] = &[
     ("/", "search"),
     ("n N", "next, previous match"),
-    ("*", "search the selection"),
+    ("* A-*", "search the selection, as is"),
 ];
 
 const EDIT: &[(&str, &str)] = &[

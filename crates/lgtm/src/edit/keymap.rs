@@ -113,7 +113,10 @@ pub enum Cmd {
     Search,
     SearchNext,
     SearchPrev,
-    SearchSelection,
+    /// `*`, with whether a selection at a word's start or end only matches there.
+    SearchSelection {
+        words: bool,
+    },
     Pick(Pick),
     /// The next open file, or the one before.
     CycleFile {
@@ -491,7 +494,18 @@ pub const BINDS: &[Bind] = &[
     b("/", Search, Both, "search"),
     b("n", SearchNext, Both, "next match"),
     b("N", SearchPrev, Both, "previous match"),
-    b("*", SearchSelection, Both, "search the selection"),
+    b(
+        "*",
+        SearchSelection { words: true },
+        Both,
+        "search the selection",
+    ),
+    b(
+        "A-*",
+        SearchSelection { words: false },
+        Both,
+        "search the selection, as is",
+    ),
     b("z z", Align(Align::Center), Both, "center"),
     b("z c", Align(Align::Center), Both, "center"),
     b("z t", Align(Align::Top), Both, "top"),

@@ -5,7 +5,7 @@ use ratatui::style::Color;
 
 use crate::flow::{self, Piece};
 use crate::paint::Canvas;
-use crate::theme::{self, ACCENT, BG, FG, GREEN, HAIR, MUTED, PANEL};
+use crate::theme::{self, ACCENT, BG, FG, GREEN, HAIR, MUTED, PANEL, SEL};
 
 /// A hint: its keys, space-separated when a pair goes both ways, its label, and whether what
 /// it toggles is on.
@@ -64,12 +64,33 @@ pub fn draw_badged(
 
 /// A line being typed, with what Tab offers after it.
 pub fn prompt(c: &mut Canvas, y: u16, text: &str, offers: &[String]) {
+    prompt_at(c, y, text, text.chars().count(), offers);
+}
+
+/// A line being typed with the cursor on its char `cursor`, with what Tab offers after it.
+pub fn prompt_at(c: &mut Canvas, y: u16, text: &str, cursor: usize, offers: &[String]) {
     c.fill(c.area.x, y, c.area.width, PANEL);
-    let x = c.put(c.area.x + 1, y, text, theme::fg(FG).bg(PANEL));
-    let mut x = c.put(x, y, " ", theme::fg(FG).bg(ACCENT)) + 2;
+    let mut x = typed(c, c.area.x + 1, y, text, cursor) + 2;
     for offer in offers {
         x = c.put(x, y, offer, theme::fg(MUTED).bg(PANEL)) + 2;
     }
+}
+
+/// Puts `text` at (`x`, `y`) with a block on its char `cursor`, or past its end. Returns
+/// the column after both.
+pub fn typed(c: &mut Canvas, x: u16, y: u16, text: &str, cursor: usize) -> u16 {
+    let style = theme::fg(FG).bg(PANEL);
+    let at = text
+        .char_indices()
+        .nth(cursor)
+        .map_or(text.len(), |(b, _)| b);
+    let (before, rest) = text.split_at(at);
+    let x = c.put(x, y, before, style);
+    let mut chars = rest.chars();
+    let under = chars.next().map_or(" ".to_string(), String::from);
+    let x = c.put(x, y, &under, theme::fg(PANEL).bg(ACCENT));
+    let x = c.put(x, y, chars.as_str(), style);
+    if rest.is_empty() { x } else { x + 1 }
 }
 
 /// A box at the bottom left of `area` listing `items`' keys beside what they do.
@@ -94,7 +115,7 @@ fn widths(items: &[(&str, &str)]) -> (u16, u16, u16) {
     (kw, lw, kw + lw + 7)
 }
 
-fn boxed(c: &mut Canvas, area: Rect, items: &[(&str, &str)]) {
+fn boxed(c: &mut Canvas, area: Rect, items: &[(&str, &str)], sel: Option<usize>) {
     let (kw, _, w) = widths(items);
     let w = w.min(area.width);
     let h = (items.len() as u16 + 2).min(area.height);
@@ -110,16 +131,23 @@ fn boxed(c: &mut Canvas, area: Rect, items: &[(&str, &str)]) {
     c.put(x0, y0 + h - 1, &format!("╰{rule}╯"), border);
     for (i, (k, l)) in items.iter().enumerate().take(h.saturating_sub(2) as usize) {
         let y = y0 + 1 + i as u16;
-        c.put(x0 + 2, y, k, theme::bold(ACCENT).bg(PANEL));
-        c.put(x0 + 4 + kw, y, l, theme::fg(FG).bg(PANEL));
+        let bg = if sel == Some(i) { SEL } else { PANEL };
+        c.fill(x0 + 1, y, w.saturating_sub(2), bg);
+        c.put(x0 + 2, y, k, theme::bold(ACCENT).bg(bg));
+        c.put(x0 + 4 + kw, y, l, theme::fg(FG).bg(bg));
     }
 }
 
 /// The commands that match what's typed, above the command line.
 pub fn menu(c: &mut Canvas, area: Rect, items: &[(String, &str)]) {
+    menu_picked(c, area, items, None);
+}
+
+/// The menu with the item `sel` picked.
+pub fn menu_picked(c: &mut Canvas, area: Rect, items: &[(String, &str)], sel: Option<usize>) {
     if items.is_empty() {
         return;
     }
     let items: Vec<(&str, &str)> = items.iter().map(|(k, l)| (k.as_str(), *l)).collect();
-    boxed(c, area, &items);
+    boxed(c, area, &items, sel);
 }

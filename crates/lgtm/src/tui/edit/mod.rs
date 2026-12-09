@@ -3,6 +3,7 @@
 mod actions;
 mod click;
 use lgtm_tui_kit::clipboard;
+mod cmdline;
 mod code;
 mod command;
 mod complete;
@@ -16,6 +17,7 @@ mod popup;
 mod problems;
 mod scroll;
 mod signature;
+mod prompt;
 mod split;
 
 use scroll::Place;
@@ -144,7 +146,9 @@ pub struct Editor {
     cur: usize,
     keys: Keys,
     /// The `:` or `/` line being typed.
-    prompt: Option<command::Prompt>,
+    prompt: Option<prompt::Prompt>,
+    /// The lines typed in it before.
+    history: prompt::Histories,
     /// A failure or warning to show until the next key.
     pub notice: Option<String>,
     /// Lines of text the editor had when last drawn.
@@ -223,6 +227,7 @@ impl Editor {
             cur: 0,
             keys: Keys::default(),
             prompt: None,
+            history: prompt::Histories::default(),
             height: 20,
             finder: None,
             sidebar: FileTree::default(),
@@ -536,11 +541,11 @@ impl Editor {
                 return;
             }
             KeyCode::Char(':') => {
-                self.prompt = Some(command::Prompt::new(command::Line::Command));
+                self.open_prompt(prompt::Line::Command);
                 return;
             }
             KeyCode::Char('a') => {
-                self.prompt = Some(command::Prompt::new(command::Line::New));
+                self.open_prompt(prompt::Line::New);
                 return;
             }
             code @ (KeyCode::Up
@@ -763,9 +768,15 @@ impl Editor {
             .collect()
     }
 
-    /// Whether `C-c` closes something over the text being typed rather than quitting.
+    /// Whether a line or a list is open over the text, which takes keys like `C-o`.
+    pub fn prompting(&self) -> bool {
+        self.prompt.is_some() || self.finder.is_some()
+    }
+
+    /// Whether `C-c` closes something here rather than quitting.
     pub fn takes_ctrl_c(&self) -> bool {
-        self.keys.mode == Mode::Insert && (self.menu.is_some() || self.signature.is_some())
+        self.prompting()
+            || (self.keys.mode == Mode::Insert && (self.menu.is_some() || self.signature.is_some()))
     }
 
     /// Whether keys are going into text, so screen-wide keys like `?` aren't theirs.
@@ -806,8 +817,8 @@ impl Editor {
     /// Takes text the terminal pasted: into the line being typed, else the text.
     pub fn paste(&mut self, text: &str) {
         self.notice = None;
-        if let Some(p) = self.prompt.as_mut() {
-            p.text.push_str(&text.replace(['\n', '\r'], " "));
+        if self.prompt.is_some() {
+            self.type_in(text);
             return;
         }
         if self.finder.is_some() || self.in_sidebar || self.previewing() {
@@ -1036,13 +1047,9 @@ impl Editor {
     fn act(&mut self, action: Action) {
         match action {
             Action::None => {}
-            Action::Command => self.prompt = Some(command::Prompt::new(command::Line::Command)),
-            Action::Search => self.prompt = Some(command::Prompt::new(command::Line::Search)),
-            Action::SelectMatches { split } => {
-                let mut p = command::Prompt::new(command::Line::Matches { split });
-                p.before = self.current().map(|b| (b.sel, b.extra.clone()));
-                self.prompt = Some(p);
-            }
+            Action::Command => self.open_prompt(prompt::Line::Command),
+            Action::Search => self.open_prompt(prompt::Line::Search),
+            Action::SelectMatches { split } => self.open_prompt(prompt::Line::Matches { split }),
             Action::Copy(text) => {
                 if let Err(e) = clipboard::copy(&text) {
                     self.notice = Some(format!("couldn't copy: {e}"));
@@ -1671,7 +1678,7 @@ mod tests {
         assert_eq!(e.open[0].buf.text.to_string(), "xZ\nyab\n");
         press(&mut e, ":");
         e.paste("w\n");
-        assert_eq!(e.prompt.as_ref().map(|p| p.text.as_str()), Some("w "));
+        assert_eq!(e.prompt.as_ref().map(|p| p.input.text()), Some("w "));
     }
 
     #[test]

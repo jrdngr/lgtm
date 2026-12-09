@@ -19,6 +19,7 @@ pub mod pairs;
 pub mod repeat;
 mod paragraph;
 mod surround;
+pub mod search;
 pub mod wrap;
 
 #[cfg(test)]

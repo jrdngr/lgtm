@@ -172,7 +172,7 @@ impl Keys {
     /// Selects the matches of `pattern` inside the selections, or with `split` the text
     /// between them.
     pub fn select_matches(&mut self, b: &mut Buffer, pattern: &str, split: bool) -> Action {
-        let re = match regex::Regex::new(pattern) {
+        let re = match super::search::regex(pattern) {
             Ok(re) => re,
             Err(_) => return Action::Notice(format!("not a pattern: {pattern}")),
         };

@@ -605,13 +605,10 @@ impl App {
             }
             return false;
         }
-        let editor_takes = self.screen == Screen::Editor
-            && self.help.is_none()
-            && !self.drawer.is_open()
-            && self.buffers.takes_ctrl_c();
+        let over_text = self.screen == Screen::Editor && !self.drawer.is_open();
         if key.code == KeyCode::Char('c')
             && key.modifiers.contains(KeyModifiers::CONTROL)
-            && !editor_takes
+            && !(over_text && self.help.is_none() && self.buffers.takes_ctrl_c())
         {
             if !self.buffers.blocks_quit() {
                 return true;
@@ -636,9 +633,7 @@ impl App {
         }
         if key.code == KeyCode::Char('o')
             && key.modifiers.contains(KeyModifiers::CONTROL)
-            && !(self.screen == Screen::Editor
-                && !self.drawer.is_open()
-                && self.buffers.takes_jumps())
+            && !(over_text && (self.buffers.takes_jumps() || self.buffers.prompting()))
         {
             self.back();
             return false;

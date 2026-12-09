@@ -123,7 +123,10 @@
     ["foo bar [f]oo", "*n", "[f]oo bar foo"],
     ["foo bar [f]oo", "*N", "[f]oo bar foo"],
     ["[F]oo foo Foo", "*n", "Foo foo [F]oo"],
-    ["[f]oo Foo", "*n", "foo [F]oo"]
+    ["[f]oo Foo", "*n", "foo [F]oo"],
+    ["[foo] foobar foo", "*n", "foo foobar [foo]"],
+    ["[foo] foobar foo", "<A-*>n", "foo [foo]bar foo"],
+    ["[a.] ab a.", "*n", "a. ab [a.]"]
   ],
   "mi and ma select words pairs and quotes": [
     ["ab c[d]e fg", "miw", "ab [cde] fg"],

@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use lgtm_core::fuzzy;
+use lgtm_tui_kit::input::{Edit, Input};
+use lgtm_tui_kit::keybar;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 
@@ -44,7 +46,7 @@ pub enum Outcome {
 pub struct Finder {
     pub kind: Pick,
     root: PathBuf,
-    query: String,
+    query: Input,
     /// What there is to pick from, each with whether it has unsaved edits.
     all: Vec<(String, bool)>,
     /// The files git doesn't ignore, while `all` holds every file.
@@ -68,7 +70,7 @@ impl Finder {
         let mut f = Self {
             kind,
             root: root.to_path_buf(),
-            query: String::new(),
+            query: Input::default(),
             all: paths,
             listed: None,
             texts,
@@ -150,20 +152,22 @@ impl Finder {
         self.sel = 0;
         self.top = 0;
         self.items = match self.kind {
-            Pick::Files | Pick::OpenFiles if self.query.trim().is_empty() => self
+            Pick::Files | Pick::OpenFiles if self.query.text().trim().is_empty() => self
                 .all
                 .iter()
                 .map(|(p, dirty)| item(p, None, String::new(), vec![], *dirty))
                 .collect(),
-            Pick::Files | Pick::OpenFiles => fuzzy::rank(&self.query, self.all.iter(), |(p, _)| p)
-                .into_iter()
-                .map(|((p, dirty), m)| item(p, None, String::new(), m.positions, *dirty))
-                .collect(),
+            Pick::Files | Pick::OpenFiles => {
+                fuzzy::rank(self.query.text(), self.all.iter(), |(p, _)| p)
+                    .into_iter()
+                    .map(|((p, dirty), m)| item(p, None, String::new(), m.positions, *dirty))
+                    .collect()
+            }
             Pick::Grep => self.grep(),
             Pick::Found => {
                 let at = |it: &Item| format!("{} {}", it.path, it.text);
                 let texts: Vec<String> = self.found.iter().map(at).collect();
-                fuzzy::rank(&self.query, self.found.iter().zip(&texts), |(_, t)| t)
+                fuzzy::rank(self.query.text(), self.found.iter().zip(&texts), |(_, t)| t)
                     .into_iter()
                     .map(|((it, _), _)| it.clone())
                     .collect()
@@ -176,7 +180,7 @@ impl Finder {
         if self.query.is_empty() {
             return vec![];
         }
-        let exact = self.query.chars().any(char::is_uppercase);
+        let exact = self.query.text().chars().any(char::is_uppercase);
         let fold = |s: &str| {
             if exact {
                 s.to_string()
@@ -184,7 +188,7 @@ impl Finder {
                 s.to_lowercase()
             }
         };
-        let query = fold(&self.query);
+        let query = fold(self.query.text());
         let mut out = Vec::new();
         for (path, dirty) in &self.all {
             let Some(text) = self.texts.get(path) else {
@@ -237,15 +241,11 @@ impl Finder {
             KeyCode::Up => self.sel = self.sel.saturating_sub(1),
             KeyCode::Char('n' | 'j') if ctrl => self.sel = (self.sel + 1).min(last),
             KeyCode::Char('p' | 'k') if ctrl => self.sel = self.sel.saturating_sub(1),
-            KeyCode::Backspace => {
-                self.query.pop();
-                self.narrow();
+            _ => {
+                if self.query.key(&key) == Edit::Changed {
+                    self.narrow();
+                }
             }
-            KeyCode::Char(c) if !ctrl => {
-                self.query.push(c);
-                self.narrow();
-            }
-            _ => {}
         }
         Outcome::None
     }
@@ -277,8 +277,7 @@ impl Finder {
         c.put(x0, y0, &format!("╭{rule}╮"), border);
         c.put(x0, y0 + h - 1, &format!("╰{rule}╯"), border);
         let x = c.put(x0 + 2, y0 + 1, "› ", theme::bold(ACCENT).bg(PANEL));
-        let x = c.put(x, y0 + 1, &self.query, theme::fg(FG).bg(PANEL));
-        c.put(x, y0 + 1, " ", theme::fg(FG).bg(ACCENT));
+        keybar::typed(c, x, y0 + 1, self.query.text(), self.query.cursor());
         let count = match self.kind {
             Pick::Files => Some(format!("{} / {}", self.items.len(), self.all.len())),
             Pick::Grep if !self.query.is_empty() => Some(self.items.len().to_string()),
