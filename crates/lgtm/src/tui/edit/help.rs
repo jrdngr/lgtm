@@ -115,6 +115,7 @@ const CODE: &[(&str, &str)] = &[
     ("] d  [ d", "next, previous problem"),
     ("] D  [ D", "last, first problem"),
     ("C-x", "complete, in insert mode"),
+    ("A-n  A-p", "next, previous signature"),
 ];
 
 const FOLDS: &[(&str, &str)] = &[
@@ -205,7 +206,11 @@ mod tests {
             let n = shown.iter().filter(|s| *s == b.keys).count();
             assert_eq!(n, 1, "{} shows {n} times", b.keys);
         }
-        for s in shown.iter().filter(|s| *s != "C-x") {
+        let outside_table = ["C-x", "A-n", "A-p"];
+        for s in shown
+            .iter()
+            .filter(|s| !outside_table.contains(&s.as_str()))
+        {
             let bound = BINDS.iter().any(|b| b.keys == s) || keymap::is_sticky(s);
             assert!(bound, "{s} isn't bound");
         }

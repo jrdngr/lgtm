@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::client::Client;
 use crate::config::Lang;
 use crate::pos::Encoding;
-use crate::{Event, Goto, parse, uri};
+use crate::{Event, Goto, parse, signature, uri};
 
 /// What a request was, to read its answer.
 pub enum Ask {
@@ -18,6 +18,8 @@ pub enum Ask {
     Completion(u64),
     Actions(u64),
     Resolve(u64),
+    ResolveItem(u64),
+    Signatures(u64),
     /// A command run; its edits come as `workspace/applyEdit`.
     Execute,
 }
@@ -34,6 +36,12 @@ pub struct Server {
     pub enc: Encoding,
     /// Chars that ask for completions as they're typed.
     pub triggers: Vec<char>,
+    /// Whether it fills in completions' docs when asked.
+    pub resolves: bool,
+    /// Chars that ask for signature help as they're typed, when it gives any.
+    pub sig_triggers: Option<Vec<char>>,
+    /// Chars that ask again while signature help shows.
+    pub sig_retriggers: Vec<char>,
     pending: HashMap<i64, Ask>,
     /// Work it reported as going, by token: its title and what it says now.
     progress: BTreeMap<String, (String, String)>,
@@ -52,6 +60,9 @@ impl Server {
             waiting: vec![],
             enc: Encoding::default(),
             triggers: vec![],
+            resolves: false,
+            sig_triggers: None,
+            sig_retriggers: vec![],
             pending: HashMap::from([(id, Ask::Init)]),
             progress: BTreeMap::new(),
         }
@@ -197,6 +208,14 @@ impl Server {
                     enc: self.enc,
                 })
             }
+            Ask::ResolveItem(ticket) => Some(Event::ItemResolved {
+                ticket,
+                item: parse::item(result),
+            }),
+            Ask::Signatures(ticket) => Some(Event::Signatures {
+                ticket,
+                found: signature::parse(result, self.enc),
+            }),
             Ask::Execute => None,
         }
     }
@@ -210,20 +229,30 @@ impl Server {
         if let Some(name) = result["serverInfo"]["name"].as_str() {
             self.name = name.to_string();
         }
-        self.triggers = caps["completionProvider"]["triggerCharacters"]
-            .as_array()
-            .map(|l| {
-                l.iter()
-                    .filter_map(|c| c.as_str()?.chars().next())
-                    .collect()
-            })
-            .unwrap_or_default();
+        self.triggers = chars(&caps["completionProvider"]["triggerCharacters"]);
+        self.resolves = caps["completionProvider"]["resolveProvider"].as_bool() == Some(true);
+        let sig = &caps["signatureHelpProvider"];
+        if sig.is_object() {
+            self.sig_triggers = Some(chars(&sig["triggerCharacters"]));
+            self.sig_retriggers = chars(&sig["retriggerCharacters"]);
+        }
         self.ready = true;
         self.client.notify("initialized", json!({}));
         for (method, params) in std::mem::take(&mut self.waiting) {
             self.client.notify(&method, params);
         }
     }
+}
+
+/// The first chars of a list of strings.
+fn chars(v: &Value) -> Vec<char> {
+    v.as_array()
+        .map(|l| {
+            l.iter()
+                .filter_map(|c| c.as_str()?.chars().next())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn folders(root: &Path) -> Value {
@@ -257,6 +286,14 @@ fn initialize(lang: &Lang, root: &Path) -> Value {
                     "completionItem": {
                         "snippetSupport": false,
                         "documentationFormat": ["markdown", "plaintext"],
+                        "resolveSupport": {"properties": ["documentation", "detail"]},
+                    },
+                },
+                "signatureHelp": {
+                    "signatureInformation": {
+                        "documentationFormat": ["markdown", "plaintext"],
+                        "parameterInformation": {"labelOffsetSupport": true},
+                        "activeParameterSupport": true,
                     },
                 },
                 "definition": goto,

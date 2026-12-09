@@ -24,6 +24,9 @@ pub struct Servers {
     pub(super) complete: Option<u64>,
     pub(super) actions: Option<u64>,
     pub(super) resolve: Option<u64>,
+    /// Filling in a completion's docs, and which item it is.
+    pub(super) resolve_item: Option<(u64, usize)>,
+    pub(super) signature: Option<u64>,
     /// When the editor started, for the busy spinner.
     born: std::time::Instant,
 }
@@ -40,6 +43,8 @@ impl Servers {
             complete: None,
             actions: None,
             resolve: None,
+            resolve_item: None,
+            signature: None,
             born: std::time::Instant::now(),
         };
         (servers, failed)
@@ -171,6 +176,18 @@ impl Editor {
             } if self.servers.resolve == Some(ticket) => {
                 self.servers.resolve = None;
                 self.resolved(action, enc);
+            }
+            Event::ItemResolved { ticket, item } => {
+                if let Some((t, i)) = self.servers.resolve_item
+                    && t == ticket
+                {
+                    self.servers.resolve_item = None;
+                    self.item_resolved(i, item);
+                }
+            }
+            Event::Signatures { ticket, found } if self.servers.signature == Some(ticket) => {
+                self.servers.signature = None;
+                self.signatures(found);
             }
             Event::ApplyEdit { edits, enc } => self.apply_edits(&edits, enc),
             Event::Notice(n) => self.notice = Some(n),
@@ -410,12 +427,16 @@ impl Editor {
 
     /// Opens the completion menu on what came, narrowed to what's typed since.
     fn completed(&mut self, items: Vec<lgtm_lsp::Item>, incomplete: bool, enc: pos::Encoding) {
-        if self.keys.mode != crate::edit::keys::Mode::Insert {
+        // A pick shown in the text stays until it's put in or taken out.
+        if self.keys.mode != crate::edit::keys::Mode::Insert
+            || self.menu.as_ref().is_some_and(|m| m.sel.is_some())
+        {
             return;
         }
         let Some(o) = self.open.get(self.cur) else {
             return;
         };
+        self.servers.resolve_item = None;
         let from = word_start(&o.buf, o.buf.sel.head);
         let mut menu = Menu::new(o.real.clone(), from, items, incomplete, enc);
         menu.narrow(&o.buf);

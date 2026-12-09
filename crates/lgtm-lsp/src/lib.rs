@@ -8,6 +8,7 @@ mod parse;
 pub mod pos;
 mod rpc;
 mod server;
+pub mod signature;
 pub mod uri;
 
 use std::collections::{HashMap, HashSet};
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 pub use config::Config;
 pub use parse::{Action, Diagnostic, FileEdit, Item, Location, Severity};
 pub use pos::{Encoding, Pos, Range};
+pub use signature::{Signature, Signatures};
 
 use client::{Client, Incoming};
 use server::{Ask, Server};
@@ -83,6 +85,16 @@ pub enum Event {
         ticket: u64,
         action: Option<Action>,
         enc: Encoding,
+    },
+    /// A completion filled in with its docs. `None` when the server sent nothing usable.
+    ItemResolved {
+        ticket: u64,
+        item: Option<Item>,
+    },
+    /// Signature help at a spot. `None` when there's none.
+    Signatures {
+        ticket: u64,
+        found: Option<Signatures>,
     },
     /// Edits a server asked to make, after running a command.
     ApplyEdit {
@@ -259,6 +271,43 @@ impl Lsp {
         self.ask(at, "textDocument/completion", context, |t| {
             Ask::Completion(t)
         })
+    }
+
+    /// Asks the file's server to fill in a completion's docs, when it does that.
+    pub fn resolve_item(&mut self, path: &Path, item: &Item) -> Option<u64> {
+        let ticket = self.take_ticket();
+        let s = self.ready_server(path)?;
+        if !s.resolves {
+            return None;
+        }
+        s.request(
+            "completionItem/resolve",
+            item.raw.clone(),
+            Ask::ResolveItem(ticket),
+        );
+        Some(ticket)
+    }
+
+    /// Asks for the signatures of the call at the cursor, when the file's server is ready and
+    /// gives them.
+    pub fn signature_help(&mut self, at: At) -> Option<u64> {
+        self.server_of(at.path)?.sig_triggers.as_ref()?;
+        self.ask(at, "textDocument/signatureHelp", json!({}), Ask::Signatures)
+    }
+
+    /// Whether typing `c` in the file should ask for signature help: one of its server's
+    /// trigger chars, or, while it shows, one of its retrigger chars.
+    pub fn sig_triggers(&self, path: &Path, c: char, showing: bool) -> bool {
+        self.server_of(path).is_some_and(|s| {
+            s.sig_triggers.as_ref().is_some_and(|t| t.contains(&c))
+                || showing && s.sig_retriggers.contains(&c)
+        })
+    }
+
+    /// The file's server, once its handshake is done.
+    fn server_of(&self, path: &Path) -> Option<&Server> {
+        let s = self.servers[self.docs.get(path)?.server].as_ref()?;
+        s.ready.then_some(s)
     }
 
     /// Asks for the fixes and refactors over chars `at.at..to`, with the diagnostics there.

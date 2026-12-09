@@ -605,7 +605,14 @@ impl App {
             }
             return false;
         }
-        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        let editor_takes = self.screen == Screen::Editor
+            && self.help.is_none()
+            && !self.drawer.is_open()
+            && self.buffers.takes_ctrl_c();
+        if key.code == KeyCode::Char('c')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !editor_takes
+        {
             if !self.buffers.blocks_quit() {
                 return true;
             }

@@ -15,6 +15,7 @@ mod labels;
 mod popup;
 mod problems;
 mod scroll;
+mod signature;
 mod split;
 
 use scroll::Place;
@@ -199,6 +200,8 @@ pub struct Editor {
     actions: Option<actions::Actions>,
     /// Where the cursor was before it jumped.
     jumps: jumps::Jumps,
+    /// The signatures of the call being typed, over the cursor.
+    signature: Option<signature::SigHelp>,
 }
 
 /// The `space` keys that work on the text, so the markdown preview leaves them out.
@@ -246,6 +249,7 @@ impl Editor {
             menu: None,
             actions: None,
             jumps: jumps::Jumps::default(),
+            signature: None,
             notice: failed,
         }
     }
@@ -759,6 +763,11 @@ impl Editor {
             .collect()
     }
 
+    /// Whether `C-c` closes something over the text being typed rather than quitting.
+    pub fn takes_ctrl_c(&self) -> bool {
+        self.keys.mode == Mode::Insert && (self.menu.is_some() || self.signature.is_some())
+    }
+
     /// Whether keys are going into text, so screen-wide keys like `?` aren't theirs.
     pub fn typing(&self) -> bool {
         if self.leader.active() {
@@ -912,7 +921,7 @@ impl Editor {
             return Outcome::None;
         }
         let inserting = self.keys.mode == Mode::Insert;
-        if inserting && self.menu_key(&key) {
+        if inserting && (self.signature_key(&key) || self.menu_key(&key)) {
             return Outcome::None;
         }
         let Some(open) = self.open.get_mut(self.cur) else {
@@ -948,6 +957,8 @@ impl Editor {
         }
         if inserting {
             self.after_insert_key(&key);
+        } else if self.keys.mode == Mode::Insert {
+            self.ask_signature();
         }
         if action == Action::Revisions {
             return Outcome::Revisions;

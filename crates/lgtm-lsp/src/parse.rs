@@ -79,7 +79,7 @@ pub fn hover(v: &Value) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-fn marked(v: &Value) -> String {
+pub(crate) fn marked(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Array(list) => list
@@ -106,6 +106,8 @@ pub struct Item {
     /// What kind of thing it is, as a short word.
     pub kind: &'static str,
     pub detail: Option<String>,
+    /// Its documentation, as markdown.
+    pub docs: Option<String>,
     /// The text typing matches against.
     pub filter: String,
     pub sort: String,
@@ -114,6 +116,8 @@ pub struct Item {
     pub insert: String,
     /// Edits elsewhere, like an import it needs.
     pub more: Vec<(Range, String)>,
+    /// As the server sent it, to send back to resolve it.
+    pub raw: Value,
 }
 
 /// The items of a completion answer, and whether typing more should ask again.
@@ -142,7 +146,7 @@ fn edit(v: &Value) -> Option<(Range, String)> {
     ))
 }
 
-fn item(v: &Value) -> Option<Item> {
+pub(crate) fn item(v: &Value) -> Option<Item> {
     let label = v.get("label")?.as_str()?.to_string();
     let str_of = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let snippet = v.get("insertTextFormat").and_then(Value::as_u64) == Some(2);
@@ -151,6 +155,10 @@ fn item(v: &Value) -> Option<Item> {
     Some(Item {
         kind: kind_name(v.get("kind").and_then(Value::as_u64).unwrap_or(0)),
         detail: str_of("detail").filter(|d| !d.is_empty()),
+        docs: v
+            .get("documentation")
+            .map(marked)
+            .filter(|d| !d.trim().is_empty()),
         filter: str_of("filterText").unwrap_or_else(|| label.clone()),
         sort: str_of("sortText").unwrap_or_else(|| label.clone()),
         insert: plain(str_of("insertText").unwrap_or_else(|| label.clone())),
@@ -161,6 +169,7 @@ fn item(v: &Value) -> Option<Item> {
             .unwrap_or_default(),
         edit,
         label,
+        raw: v.clone(),
     })
 }
 
@@ -373,6 +382,7 @@ mod tests {
     fn completion_items_take_their_edit_and_lose_snippet_stops() {
         let v = json!({"isIncomplete": true, "items": [{
             "label": "push(…)", "kind": 2, "filterText": "push", "insertTextFormat": 2,
+            "documentation": {"kind": "markdown", "value": "Appends."},
             "textEdit": {"range": {"start": {"line": 0, "character": 2},
                                    "end": {"line": 0, "character": 4}}, "newText": "push(${1:value})$0"},
             "additionalTextEdits": [{"range": {"start": {"line": 0, "character": 0},
@@ -384,6 +394,7 @@ mod tests {
         assert_eq!((i.kind, i.filter.as_str()), ("method", "push"));
         assert_eq!(i.edit.as_ref().unwrap().1, "push(value)");
         assert_eq!(i.more[0].1, "use x;\n");
+        assert_eq!(i.docs.as_deref(), Some("Appends."));
         assert_eq!(strip_snippet(r"a\$b ${2:{x}} $10"), "a$b {x} ");
     }
 
