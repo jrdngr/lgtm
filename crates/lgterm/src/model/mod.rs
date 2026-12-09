@@ -574,7 +574,7 @@ impl Model {
         let spaces_ok = self.spaces.iter().all(|s| {
             s.id.0 < self.next
                 && seen[0].insert(s.id.0)
-                && s.color < COLORS
+                && s.color < crate::space_colors::COUNT
                 && s.group.is_none_or(|g| seen[4].contains(&g.0))
                 && s.splits.well_formed()
                 && s.splits.contains(s.focus)

@@ -90,14 +90,7 @@ pub const UNREAD_TEXT: u32 = 0xd8e9fb;
 pub const WAITING: u32 = 0x8fb8e6;
 pub const MESSAGE: u32 = 0x252525;
 
-/// The space colors, also the sidebar badges'.
-const SPACE_COLORS: [u32; 8] = [
-    0x3f9e98, 0x5a9a52, 0xd27a45, 0x5b86e5, 0xa066d3, 0xc95a7a, 0xb59a3c, 0x4f9ac9,
-];
-
-pub fn space_color(index: usize) -> u32 {
-    SPACE_COLORS[index % SPACE_COLORS.len()]
-}
+pub use crate::space_colors::{space_color, space_text};
 
 /// `color` with `alpha` (0 to 255), for gpui's `rgba`.
 pub fn tint(color: u32, alpha: u8) -> u32 {

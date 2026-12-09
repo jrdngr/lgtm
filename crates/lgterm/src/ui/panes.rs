@@ -183,7 +183,11 @@ impl Workspace {
             .bg(rgba(theme::tint(color, if focused { 0x66 } else { 0x33 })))
             .text_size(theme::ui(12.))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(if focused { theme::TEXT_STRONG } else { color }))
+            .text_color(rgb(if focused {
+                theme::TEXT_STRONG
+            } else {
+                theme::space_text(space.color)
+            }))
             .when(selected, |d| d.border_2().border_color(rgb(color)))
             .group(group.clone())
             .cursor_grab()

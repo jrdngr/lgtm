@@ -1,7 +1,7 @@
 //! Layouts and their slots: putting spaces in slots, splitting and closing slots, and adding,
 //! picking and deleting layouts.
 
-use super::{Axis, COLORS, Layout, LayoutId, Model, Slot, SlotId, SpaceId, TermId, Tree, cycle};
+use super::{Axis, Layout, LayoutId, Model, Slot, SlotId, SpaceId, TermId, Tree, cycle};
 
 impl Model {
     /// Puts `space` in `slot` of the shown layout and focuses it. A slot already showing it
@@ -256,7 +256,7 @@ impl Model {
 
     pub fn set_color(&mut self, space: SpaceId, color: usize) {
         if let Some(s) = self.find_space_mut(space)
-            && color < COLORS
+            && color < crate::space_colors::COUNT
         {
             s.color = color;
         }

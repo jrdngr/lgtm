@@ -13,7 +13,8 @@ use super::overlay::Overlay;
 use super::rename::Target;
 use crate::agents::Kind;
 use crate::ipc::Place;
-use crate::model::{COLORS, GroupId, LayoutId, Model, SlotId, SpaceId, SplitId, Tab, TermId};
+use crate::model::{GroupId, LayoutId, Model, SlotId, SpaceId, SplitId, Tab, TermId};
+use crate::space_colors::{self, ROW, STEPS};
 use crate::terminal::{Copy, Paste};
 use crate::theme;
 
@@ -36,6 +37,8 @@ pub struct Menu {
     pub target: For,
     /// The groups submenu is open.
     sub: bool,
+    /// The shade the space colors show at.
+    shade: i8,
 }
 
 #[derive(Clone, Copy)]
@@ -66,8 +69,10 @@ enum Item {
 
 /// A separator's height, with its margins.
 const SEPARATOR: f32 = 9.;
-/// The space colors row's height.
-const SWATCHES: f32 = 30.;
+/// The space colors' height: two rows and the shade slider, with padding.
+const SWATCHES: f32 = 7. + 16. + 6. + 16. + 8. + SLIDER + 7.;
+/// The shade slider's height.
+const SLIDER: f32 = 16.;
 
 /// The first key of the palette command named `command`, as the palette shows it.
 fn key(command: &str) -> String {
@@ -94,6 +99,13 @@ impl Workspace {
             at,
             target,
             sub: false,
+            shade: match target {
+                For::Space(id, _) => self
+                    .model
+                    .find_space(id)
+                    .map_or(0, |s| space_colors::parts(s.color).1),
+                _ => 0,
+            },
         }));
         cx.notify();
     }
@@ -401,10 +413,10 @@ impl Workspace {
         let Some(Overlay::Menu(menu)) = &self.overlay else {
             return None;
         };
-        let (target, at, sub) = (menu.target, menu.at, menu.sub);
+        let (target, at, sub, shade) = (menu.target, menu.at, menu.sub, menu.shade);
         let items = self.items(target, cx);
         let swatches = match target {
-            For::Space(id, _) => Some(self.swatches(id, cx)),
+            For::Space(id, _) => Some(self.swatches(id, shade, cx)),
             _ => None,
         };
         // The submenu's top lines up with its row.
@@ -444,29 +456,119 @@ impl Workspace {
         Some(deferred(anchored().position(at).snap_to_window().child(menus)).into_any_element())
     }
 
-    /// A row of the space colors, the space's own ringed.
-    fn swatches(&self, space: SpaceId, cx: &mut Context<Self>) -> AnyElement {
+    /// The space colors at `shade`, the space's own ringed, and the shade slider under them.
+    fn swatches(&self, space: SpaceId, shade: i8, cx: &mut Context<Self>) -> AnyElement {
         let current = self.model.find_space(space).map(|s| s.color);
+        let swatch = |hue: usize| {
+            let c = space_colors::index(hue, shade);
+            div()
+                .id(("swatch", c))
+                .size(px(16.))
+                .rounded(px(4.))
+                .bg(rgb(theme::space_color(c)))
+                .border_2()
+                .border_color(rgb(if current == Some(c) {
+                    theme::TEXT_STRONG
+                } else {
+                    theme::space_color(c)
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(move |w, _, _, cx| w.set_color(space, c, cx)))
+        };
+        let rows = (0..space_colors::HUE_COUNT / ROW).map(|r| {
+            div()
+                .flex()
+                .gap(px(6.))
+                .children((r * ROW..(r + 1) * ROW).map(swatch))
+        });
         div()
             .flex()
+            .flex_col()
             .gap(px(6.))
             .px(px(10.))
             .py(px(7.))
-            .children((0..COLORS).map(|c| {
-                div()
-                    .id(("swatch", c))
-                    .size(px(16.))
-                    .rounded(px(4.))
-                    .bg(rgb(theme::space_color(c)))
-                    .border_2()
-                    .border_color(rgb(if current == Some(c) {
-                        theme::TEXT_STRONG
-                    } else {
-                        theme::space_color(c)
-                    }))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |w, _, _, cx| w.set_color(space, c, cx)))
-            }))
+            .children(rows)
+            .child(self.shade_slider(space, shade, cx))
             .into_any_element()
+    }
+
+    /// A track from darkest to brightest of the space's hue, with a knob on `shade`. A press
+    /// or a drag over a step picks it.
+    fn shade_slider(&self, space: SpaceId, shade: i8, cx: &mut Context<Self>) -> AnyElement {
+        let hue = self
+            .model
+            .find_space(space)
+            .map_or(0, |s| space_colors::parts(s.color).0);
+        let end = |s: i8| {
+            gpui::linear_color_stop(rgb(theme::space_color(space_colors::index(hue, s))), 0.)
+        };
+        let (dark, bright) = (end(STEPS[0]), end(STEPS[STEPS.len() - 1]));
+        let track = div()
+            .absolute()
+            .left(px(8.))
+            .right(px(8.))
+            .top(px(SLIDER / 2. - 2.))
+            .h(px(4.))
+            .rounded(px(2.))
+            .bg(gpui::linear_gradient(
+                90.,
+                dark,
+                gpui::LinearColorStop {
+                    percentage: 1.,
+                    ..bright
+                },
+            ));
+        let stops = STEPS.into_iter().map(|step| {
+            let knob = (step == shade).then(|| {
+                div()
+                    .size(px(12.))
+                    .rounded_full()
+                    .bg(rgb(theme::space_color(space_colors::index(hue, step))))
+                    .border_2()
+                    .border_color(rgb(theme::TEXT_STRONG))
+            });
+            div()
+                .id(("shade", (step + 2) as usize))
+                .flex_1()
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |w, _, _, cx| w.set_shade(space, step, cx)),
+                )
+                .on_mouse_move(cx.listener(move |w, e: &gpui::MouseMoveEvent, _, cx| {
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        w.set_shade(space, step, cx);
+                    }
+                }))
+                .children(knob)
+        });
+        div()
+            .relative()
+            .w(px(16. * ROW as f32 + 6. * (ROW - 1) as f32))
+            .h(px(SLIDER))
+            .mt(px(2.))
+            .child(track)
+            .child(div().absolute().inset_0().flex().children(stops))
+            .into_any_element()
+    }
+
+    /// Shows the colors at `shade` and moves the space's color to it.
+    fn set_shade(&mut self, space: SpaceId, shade: i8, cx: &mut Context<Self>) {
+        let Some(Overlay::Menu(m)) = &mut self.overlay else {
+            return;
+        };
+        if m.shade == shade {
+            return;
+        }
+        m.shade = shade;
+        if let Some(s) = self.model.find_space(space) {
+            let hue = space_colors::parts(s.color).0;
+            self.model.set_color(space, space_colors::index(hue, shade));
+        }
+        cx.notify();
     }
 }

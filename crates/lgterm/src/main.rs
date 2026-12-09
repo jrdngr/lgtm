@@ -10,6 +10,7 @@ mod ipc;
 mod model;
 mod procinfo;
 mod settings;
+mod space_colors;
 mod state;
 mod terminal;
 mod theme;
