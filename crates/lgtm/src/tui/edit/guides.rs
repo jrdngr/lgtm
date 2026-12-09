@@ -1,7 +1,7 @@
 //! Indent guides: a thin line at each level of a line's indent in that level's color,
 //! carried across blank lines, red on an indent that isn't a whole number of levels.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 use ratatui::style::{Color, Style};
 
@@ -10,11 +10,13 @@ use crate::edit::motion;
 use crate::edit::wrap::TAB;
 use crate::tui::theme::{self, BG};
 
-/// Whether guides show.
-static ON: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Whether guides show, for the thread that draws.
+    static ON: Cell<bool> = const { Cell::new(false) };
+}
 
 pub fn set(on: bool) {
-    ON.store(on, Ordering::Relaxed);
+    ON.set(on);
 }
 
 pub const GUIDE: &str = "▏";
@@ -90,7 +92,7 @@ fn reach(b: &Buffer, line: usize) -> usize {
 
 /// The guides of `line`, when they show.
 pub fn line(b: &Buffer, line: usize) -> Option<Line> {
-    if !ON.load(Ordering::Relaxed) {
+    if !ON.get() {
         return None;
     }
     let unit = unit(b);
