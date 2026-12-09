@@ -68,6 +68,8 @@ pub struct Problem {
     pub to: usize,
     pub severity: Severity,
     pub message: String,
+    /// The text the compiler printed for it, when the server passed it on.
+    pub rendered: Option<String>,
 }
 
 impl Open {
@@ -86,6 +88,11 @@ impl Open {
                     to: pos::to_char(text, d.range.end, enc).max(from + 1),
                     severity: d.severity,
                     message: d.message.clone(),
+                    rendered: d
+                        .raw
+                        .pointer("/data/rendered")
+                        .and_then(|r| r.as_str())
+                        .map(str::to_string),
                 }
             })
             .collect();

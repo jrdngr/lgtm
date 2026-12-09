@@ -9,6 +9,7 @@ use ratatui::style::Color;
 
 use super::Editor;
 use super::code::color;
+use super::labels::{self, Label};
 use crate::edit::wrap::column;
 use crate::tui::paint::Canvas;
 use crate::tui::review::wrap::wrap;
@@ -89,6 +90,25 @@ impl Editor {
             Some((x, py)) if py == y => x,
             _ => hx,
         };
+        let labels = p
+            .rendered
+            .as_deref()
+            .map(|r| labels::parse(r, &o.real, b))
+            .unwrap_or_default();
+        // The labels on the cursor's row, as their x and width.
+        let placed: Vec<(u16, u16, &Label)> = labels
+            .iter()
+            .filter_map(|l| {
+                let (lx, ly) = cell(l.from)?;
+                let end = cell(l.to.saturating_sub(1).max(l.from))?;
+                (ly == y && end.1 == y).then(|| (lx, end.0 + 1 - lx, l))
+            })
+            .collect();
+        if placed.iter().any(|l| l.2.main)
+            && labels::draw(c, body, y, &placed, &p.message, color(p.severity))
+        {
+            return;
+        }
         draw_message(c, body, x, y, &p.message, color(p.severity));
     }
 }

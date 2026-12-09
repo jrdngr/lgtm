@@ -10,6 +10,7 @@ pub(crate) mod draw;
 mod finder;
 mod guides;
 pub mod help;
+mod labels;
 mod popup;
 mod problems;
 mod split;
