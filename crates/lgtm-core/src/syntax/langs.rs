@@ -127,7 +127,7 @@ pub(super) static LANGS: LazyLock<HashMap<&'static str, Lang>> = LazyLock::new(|
             Lang::new(
                 tree_sitter_rust::LANGUAGE.into(),
                 "rust",
-                tree_sitter_rust::HIGHLIGHTS_QUERY,
+                &rust_highlights(),
                 "",
             )
             .symbols(RUST_SYMBOLS)

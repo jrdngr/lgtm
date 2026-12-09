@@ -42,6 +42,10 @@ pub const HIGHLIGHT_NAMES: &[&str] = &[
     "conflict.marker",
     "diff.minus",
     "diff.plus",
+    "variable",
+    "keyword.decl",
+    "constant.named",
+    "format",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -193,6 +197,8 @@ fn highlight_lines(
     };
     let mut stack: Vec<u8> = Vec::new();
     let mut line = 1u32;
+    let string = class_of("string");
+    let format = lang.highlight.language_name == "rust";
     for event in events {
         match event {
             Ok(HighlightEvent::HighlightStart(h)) => stack.push(h.0 as u8),
@@ -208,18 +214,71 @@ fn highlight_lines(
                     if piece.is_empty() || !wanted(line) {
                         continue;
                     }
-                    let len = piece.encode_utf16().count() as u32;
                     let segs = out.entry(line).or_default();
                     let class = stack.last().copied();
-                    match segs.last_mut() {
-                        Some((c, l)) if *c == class => *l += len,
-                        _ => segs.push((class, len)),
+                    let parts = match format && class == string {
+                        true => placeholders(piece, class),
+                        false => vec![(class, piece)],
+                    };
+                    for (class, part) in parts {
+                        let len = part.encode_utf16().count() as u32;
+                        match segs.last_mut() {
+                            Some((c, l)) if *c == class => *l += len,
+                            _ => segs.push((class, len)),
+                        }
                     }
                 }
             }
             Err(_) => break,
         }
     }
+    out
+}
+
+fn class_of(name: &str) -> Option<u8> {
+    HIGHLIGHT_NAMES
+        .iter()
+        .position(|h| *h == name)
+        .map(|i| i as u8)
+}
+
+/// A piece of a Rust string split at its format placeholders, like `{cell}` or `{:>8}`:
+/// their braces and spec styled `format` and their names `variable`, the rest `class`.
+fn placeholders(piece: &str, class: Option<u8>) -> Vec<(Option<u8>, &str)> {
+    let (format, variable) = (class_of("format"), class_of("variable"));
+    let spec = |c: char| c.is_ascii_alphanumeric() || "_:?#<>^+-.$".contains(c);
+    let mut out = Vec::new();
+    let (mut from, mut i) = (0, 0);
+    let b = piece.as_bytes();
+    while i < b.len() {
+        if b[i] == b'{' && b.get(i + 1) == Some(&b'{') {
+            i += 2;
+            continue;
+        }
+        if b[i] != b'{' {
+            i += 1;
+            continue;
+        }
+        let Some(len) = piece[i + 1..].find(|c: char| !spec(c)) else {
+            break;
+        };
+        let close = i + 1 + len;
+        if b[close] != b'}' {
+            i += 1;
+            continue;
+        }
+        let inner = &piece[i + 1..close];
+        let name = inner.find(':').map_or(inner, |c| &inner[..c]);
+        let name_end = i + 1 + name.len();
+        out.push((class, &piece[from..i]));
+        out.push((format, &piece[i..i + 1]));
+        out.push((variable, &piece[i + 1..name_end]));
+        out.push((format, &piece[name_end..close + 1]));
+        i = close + 1;
+        from = i;
+    }
+    out.push((class, &piece[from..]));
+    out.retain(|(_, p)| !p.is_empty());
     out
 }
 

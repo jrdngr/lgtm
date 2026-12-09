@@ -272,3 +272,40 @@ pub(super) const INI_HIGHLIGHTS: &str = r#"
 (setting (setting_name) @property)
 (setting (setting_value) @string)
 "#;
+
+/// Rust's highlights, colored the way VS Code's Dark+ colors them with rust-analyzer:
+/// declaration keywords apart from control flow, named constants and enum variants apart
+/// from types, module paths, and every other name as a variable. Later patterns win, so
+/// the catch-all goes before the grammar's and the rest after.
+pub(super) fn rust_highlights() -> String {
+    [RUST_FIRST, tree_sitter_rust::HIGHLIGHTS_QUERY, RUST_LAST].concat()
+}
+
+const RUST_FIRST: &str = r#"
+(identifier) @variable
+"#;
+
+const RUST_LAST: &str = r#"
+["fn" "let" "pub" "struct" "enum" "trait" "impl" "type" "const" "static" "mod" "use"
+ "extern" "unsafe" "dyn" "ref" "move" "as" "async" "where" "union" "macro_rules!"] @keyword.decl
+(mutable_specifier) @keyword.decl
+(crate) @keyword.decl
+(super) @keyword.decl
+
+(scoped_identifier path: (identifier) @module)
+(scoped_type_identifier path: (identifier) @module)
+(scoped_use_list path: (identifier) @module)
+(scoped_identifier path: (scoped_identifier name: (identifier) @module))
+(use_declaration argument: (identifier) @module)
+(use_list (identifier) @module)
+(use_declaration argument: (scoped_identifier name: (identifier) @module))
+
+((identifier) @constant.named (#match? @constant.named "^[A-Z]"))
+
+((scoped_identifier path: (identifier) @type) (#match? @type "^[A-Z]"))
+((scoped_type_identifier path: (identifier) @type) (#match? @type "^[A-Z]"))
+((scoped_identifier path: (scoped_identifier name: (identifier) @type)) (#match? @type "^[A-Z]"))
+((use_list (identifier) @type) (#match? @type "^[A-Z]"))
+((use_declaration argument: (scoped_identifier name: (identifier) @type))
+ (#match? @type "^[A-Z]"))
+"#;

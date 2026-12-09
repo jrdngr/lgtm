@@ -98,7 +98,7 @@ fn languages_match_extensions_and_fence_tags_in_any_case() {
     let keyword = Some(
         HIGHLIGHT_NAMES
             .iter()
-            .position(|h| *h == "keyword")
+            .position(|h| *h == "keyword.decl")
             .unwrap() as u8,
     );
     assert!(
@@ -197,7 +197,7 @@ fn markdown_highlights_inline_text_and_fenced_code_by_language() {
     let has = |line: usize, n: &str| lines[line].iter().any(|s| s.0 == class(n));
     assert!(has(0, "tag"), "{:?}", lines[0]);
     assert!(has(2, "string") && has(2, "keyword"), "{:?}", lines[2]);
-    assert!(has(5, "keyword"), "{:?}", lines[5]);
+    assert!(has(5, "keyword.decl"), "{:?}", lines[5]);
 }
 
 #[test]
@@ -370,4 +370,33 @@ fn roc_highlights_by_capture_precedence_and_lists_top_level_definitions() {
         symbols("shapes.roc", src),
         [("Shape".into(), 1, 2), ("area".into(), 4, 8)]
     );
+}
+
+#[test]
+fn rust_colors_names_keywords_and_format_strings_like_dark_plus() {
+    let src = "use std::fmt;\nfn f(x: u8) {\n    let mut n = MAX + x;\n    if n > 0 { panic!(\"bad {n:?} {{}}\") }\n    Some(Cell::Empty)\n}\n";
+    let lines = highlight_file("a.rs", src);
+    let class_at = |line: usize, col: u32| {
+        let mut end = 0;
+        let seg = lines[line].iter().find(|s| {
+            end += s.1;
+            end > col
+        });
+        seg.and_then(|s| s.0).map(|c| HIGHLIGHT_NAMES[c as usize])
+    };
+    assert_eq!(class_at(0, 0), Some("keyword.decl"));
+    assert_eq!(class_at(0, 4), Some("module"));
+    assert_eq!(class_at(2, 8), Some("keyword.decl"));
+    assert_eq!(class_at(2, 12), Some("variable"));
+    assert_eq!(class_at(2, 16), Some("constant.named"));
+    assert_eq!(class_at(3, 4), Some("keyword"));
+    // "bad {n:?} {{}}": `{` and `:?}` are format, `n` a variable, `{{}}` plain string.
+    assert_eq!(class_at(3, 23), Some("string"));
+    assert_eq!(class_at(3, 27), Some("format"));
+    assert_eq!(class_at(3, 28), Some("variable"));
+    assert_eq!(class_at(3, 29), Some("format"));
+    assert_eq!(class_at(3, 33), Some("string"));
+    assert_eq!(class_at(4, 4), Some("constant.named"));
+    assert_eq!(class_at(4, 9), Some("type"));
+    assert_eq!(class_at(4, 15), Some("constant.named"));
 }
