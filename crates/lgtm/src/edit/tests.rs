@@ -230,6 +230,12 @@ fn the_indent_unit_follows_the_file_else_its_language() {
 }
 
 #[test]
+fn aligned_lines_dont_outvote_the_blocks_for_the_indent_unit() {
+    let text = "impl A {\n    fn f() {\n        g(\"\n           x\n              y\n                 z\n\");\n    }\n}\n";
+    assert_eq!(motion::indent_unit(&buffer_named(text, "t.rs")), "    ");
+}
+
+#[test]
 fn a_multi_line_paste_takes_the_indent_at_the_cursor() {
     let paste = |start: &str, text: &str| {
         let mut b = super::spec::buffer(start);

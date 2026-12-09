@@ -127,32 +127,47 @@ pub fn word_back_from(b: &Buffer, at: usize) -> usize {
 }
 
 /// One level of indent: a tab when the file indents with tabs, else the step its space
-/// indents most often grow by, else the language's usual width.
+/// indents most often grow by after a line that opens a block, else after any line, else
+/// the language's usual width. Steps after openers come first so that aligned text, such
+/// as a string's lines, can't outvote the code's own blocks.
 pub fn indent_unit(b: &Buffer) -> String {
-    let mut steps = [0usize; 9];
-    let mut last = None;
+    let mut after_open = [0usize; 9];
+    let mut any = [0usize; 9];
+    let mut last: Option<(usize, bool)> = None;
     for line in 0..=b.last_line() {
         let indent = b.indent(line);
         if indent.starts_with('\t') {
             return "\t".into();
         }
-        if b.line_end(line) == b.line_start(line) + indent.chars().count() {
+        let (start, end) = (b.line_start(line), b.line_end(line));
+        if end == start + indent.chars().count() {
             continue;
         }
         let width = indent.chars().count();
-        if let Some(prev) = last
+        if let Some((prev, opens)) = last
             && width > prev
-            && width - prev < steps.len()
+            && width - prev < any.len()
         {
-            steps[width - prev] += 1;
+            any[width - prev] += 1;
+            if opens {
+                after_open[width - prev] += 1;
+            }
         }
-        last = Some(width);
+        let text = b.slice(start, end);
+        let text = text.trim_end();
+        let opens = text.ends_with(['{', '(', '[', ':', '=']) || text.ends_with("=>");
+        last = Some((width, opens));
     }
-    let found = [2, 4, 8, 3]
-        .into_iter()
-        .filter(|&w| steps[w] > 0)
-        .max_by_key(|&w| (steps[w], usize::from(w == 4)));
-    " ".repeat(found.unwrap_or_else(|| default_width(&b.name)))
+    let found = |steps: &[usize; 9]| {
+        [2, 4, 8, 3]
+            .into_iter()
+            .filter(|&w| steps[w] > 0)
+            .max_by_key(|&w| (steps[w], usize::from(w == 4)))
+    };
+    let width = found(&after_open)
+        .or_else(|| found(&any))
+        .unwrap_or_else(|| default_width(&b.name));
+    " ".repeat(width)
 }
 
 /// The indent width a language's code usually has.
