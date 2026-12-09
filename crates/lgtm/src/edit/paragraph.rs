@@ -4,7 +4,8 @@ use super::buffer::Buffer;
 use super::objects::lines_end;
 
 fn blank(b: &Buffer, line: usize) -> bool {
-    b.line_start(line) == b.line_end(line)
+    let (start, end) = (b.line_start(line), b.line_end(line));
+    start == end || (end == start + 1 && b.char(start) == Some('\r'))
 }
 
 /// The `n` paragraphs from the cursor's, as `(from, to)` with `to` included: their lines,
@@ -60,7 +61,8 @@ pub fn next(b: &Buffer) -> Option<(usize, usize)> {
         to += 1;
     }
     let head = lines_end(b, to);
-    (head > at).then_some((if into { at + 1 } else { at }, head))
+    let anchor = if into { b.line_start(line + 1) } else { at };
+    (head > at).then_some((anchor, head))
 }
 
 /// `[p`: from the cursor back to the start of its paragraph, or from there to the start of

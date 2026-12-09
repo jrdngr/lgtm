@@ -66,6 +66,45 @@ fn shift_out(p: usize, from: usize, to: usize) -> usize {
     }
 }
 
+/// An edit: chars `from..to` became `len` chars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub from: usize,
+    pub to: usize,
+    pub len: usize,
+}
+
+impl Change {
+    /// Where position `p` goes: on past the edit, or to its start from inside what went.
+    pub fn map(&self, p: usize) -> usize {
+        if p < self.from {
+            p
+        } else if p >= self.to {
+            p - (self.to - self.from) + self.len
+        } else {
+            self.from
+        }
+    }
+}
+
+/// The change from `old` to `new`, as one edit between what they start and end with.
+fn diff(old: &Rope, new: &Rope) -> Change {
+    let same =
+        |a: ropey::iter::Chars, b: ropey::iter::Chars| a.zip(b).take_while(|(x, y)| x == y).count();
+    let from = same(old.chars(), new.chars());
+    let most = old.len_chars().min(new.len_chars()) - from;
+    let back = same(
+        old.chars_at(old.len_chars()).reversed(),
+        new.chars_at(new.len_chars()).reversed(),
+    )
+    .min(most);
+    Change {
+        from,
+        to: old.len_chars() - back,
+        len: new.len_chars() - back - from,
+    }
+}
+
 pub struct Buffer {
     pub text: Rope,
     /// The primary selection.
@@ -89,6 +128,8 @@ pub struct Buffer {
     /// The file at `@-`, for the diff gutter and the change keys: `None` until it's read. A
     /// file not there is empty.
     pub base: Option<String>,
+    /// The edits since `take_changes`, for positions kept outside the buffer.
+    changes: Vec<Change>,
 }
 
 /// When the file at `path` last changed, and its size.
@@ -123,6 +164,7 @@ impl Buffer {
             column: None,
             stamp: stamp(path),
             base: None,
+            changes: vec![],
         }
     }
 
@@ -165,9 +207,8 @@ impl Buffer {
     pub fn take_disk(&mut self, text: &str) {
         self.checkpoint();
         self.extra.clear();
-        self.text = Rope::from_str(text);
+        self.set_text(Rope::from_str(text));
         self.saved = self.text.clone();
-        self.version += 1;
         self.clamp();
     }
 
@@ -231,15 +272,28 @@ impl Buffer {
         let Some(state) = from.pop() else {
             return false;
         };
+        let text = self.text.clone();
         to.push(State {
-            text: std::mem::replace(&mut self.text, state.text),
+            text,
             sel: self.sel,
             extra: std::mem::replace(&mut self.extra, state.extra),
         });
         self.sel = state.sel;
-        self.version += 1;
+        self.set_text(state.text);
         self.clamp();
         true
+    }
+
+    /// Puts `text` in place of the buffer's.
+    pub fn set_text(&mut self, text: Rope) {
+        self.changes.push(diff(&self.text, &text));
+        self.text = text;
+        self.version += 1;
+    }
+
+    /// Takes the edits made since the last call, oldest first.
+    pub fn take_changes(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.changes)
     }
 
     /// Inserts `s` at char `at`.
@@ -247,6 +301,11 @@ impl Buffer {
         self.text.insert(at, s);
         self.version += 1;
         let len = s.chars().count();
+        self.changes.push(Change {
+            from: at,
+            to: at,
+            len,
+        });
         for e in &mut self.extra {
             *e = Sel::new(shift_in(e.anchor, at, len), shift_in(e.head, at, len));
         }
@@ -257,6 +316,7 @@ impl Buffer {
         if from < to {
             self.text.remove(from..to);
             self.version += 1;
+            self.changes.push(Change { from, to, len: 0 });
             for e in &mut self.extra {
                 *e = Sel::new(shift_out(e.anchor, from, to), shift_out(e.head, from, to));
             }
@@ -286,6 +346,16 @@ impl Buffer {
             next - 1
         } else {
             self.len()
+        }
+    }
+
+    /// The line break the text uses: its first line's, or `\n` without one.
+    pub fn line_ending(&self) -> &'static str {
+        let end = self.line_end(0);
+        if end < self.len() && end > 0 && self.char(end - 1) == Some('\r') {
+            "\r\n"
+        } else {
+            "\n"
         }
     }
 

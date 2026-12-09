@@ -235,6 +235,7 @@ impl Editor {
     }
 
     pub fn draw(&mut self, c: &mut Canvas, full: Rect) {
+        self.map_jumps();
         let body = self.draw_sidebar(c, full);
         self.draw_text(c, body);
         self.draw_popups(c, body);
@@ -272,6 +273,8 @@ impl Editor {
         open.recolor();
         open.remark();
         open.folds.update(&open.buf);
+        // Whatever moved the cursor into a closed fold opens it.
+        open.folds.reveal(open.buf.line_of(open.buf.sel.head));
         let last = open.buf.last_line();
         let visible = open.folds.visible(last);
         let num_w = (last + 1).to_string().len().max(3) as u16;

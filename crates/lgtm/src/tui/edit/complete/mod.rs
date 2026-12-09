@@ -145,10 +145,9 @@ impl Menu {
     /// Takes the pick shown out of the text, back to what was typed.
     pub fn revert(&mut self, b: &mut Buffer) {
         if let Some((text, sel, extra)) = self.before.take() {
-            b.text = text;
+            b.set_text(text);
             b.sel = sel;
             b.extra = extra;
-            b.version += 1;
         }
     }
 

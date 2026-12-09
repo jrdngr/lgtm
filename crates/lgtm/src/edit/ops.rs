@@ -150,14 +150,21 @@ pub fn indent(b: &mut Buffer, more: bool) {
 }
 
 /// Puts a blank line below the selection's lines, or above them.
+/// A last line without a line break gets one before the blank line.
 pub fn blank_line(b: &mut Buffer, below: bool) {
+    let eol = b.line_ending();
     if below {
         let line = b.line_of(b.sel.to());
-        b.insert(b.line_end(line), "\n");
+        if b.line_end(line) == b.len() {
+            b.insert(b.len(), &eol.repeat(2));
+        } else {
+            b.insert(b.line_start(line + 1), eol);
+        }
     } else {
         let at = b.line_start(b.line_of(b.sel.from()));
-        b.insert(at, "\n");
-        b.sel = Sel::new(b.sel.anchor + 1, b.sel.head + 1);
+        b.insert(at, eol);
+        let by = eol.len();
+        b.sel = Sel::new(b.sel.anchor + by, b.sel.head + by);
     }
 }
 

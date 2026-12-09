@@ -132,6 +132,14 @@ fn pairs_by_syntax_know_strings_and_mm_finds_the_close_around() {
     assert_eq!(rs("f(\"a\", [\"]b\");", "mi\""), "f(\"a\", \"[b]\");");
     assert_eq!(rs("f(a[b]c);", "mm"), "f(abc[)];");
     assert_eq!(rs("f(\"(\", [(]a));", "mm"), "f(\"(\", (a[)]);");
+    assert_eq!(rs("f(x, [\"]y\");", "mm"), "f(x, \"y[\"]);");
+}
+
+#[test]
+fn mm_on_a_quote_or_bar_the_syntax_doesnt_pair_goes_to_the_close_around() {
+    let lifetime = "fn f<'a>(x: &[']a u8) {}";
+    assert_eq!(rs(lifetime, "mm"), "fn f<'a>(x: &'a u8[)] {}");
+    assert_eq!(chosen("t.rs", "fn a() { a || b; }", "|", "mm"), "}");
 }
 
 fn based(base: &str, start: &str, spec: &str) -> String {

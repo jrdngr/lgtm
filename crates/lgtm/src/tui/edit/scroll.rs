@@ -306,6 +306,65 @@ pub(super) mod tests {
         assert_eq!(press(&mut e, "2zk"), (39, 49));
     }
 
+    fn wheel(e: &mut Editor, down: bool, ticks: usize) -> (usize, usize) {
+        use ratatui::crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
+        let kind = if down {
+            MouseEventKind::ScrollDown
+        } else {
+            MouseEventKind::ScrollUp
+        };
+        for _ in 0..ticks {
+            e.mouse(MouseEvent {
+                kind,
+                column: 10,
+                row: 5,
+                modifiers: KeyModifiers::NONE,
+            });
+            draw(e);
+        }
+        press(e, "")
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_view_three_lines_and_the_cursor_only_to_stay_in_its_margin() {
+        let (_dir, mut e) = editor(100);
+        press(&mut e, "10j");
+        assert_eq!(wheel(&mut e, true, 1), (3, 10));
+        assert_eq!(wheel(&mut e, true, 1), (6, 11));
+        assert_eq!(wheel(&mut e, false, 2), (0, 11));
+        assert_eq!(wheel(&mut e, true, 40), (94, 99));
+    }
+
+    fn folded() -> (tempfile::TempDir, Editor) {
+        let dir = tempfile::tempdir().unwrap();
+        let body: String = (0..10).map(|i| format!("    x{i};\n")).collect();
+        std::fs::write(dir.path().join("a.rs"), format!("fn a() {{\n{body}}}\nb\n")).unwrap();
+        let mut e = Editor::new(dir.path());
+        e.files = false;
+        e.open("a.rs", 1).unwrap();
+        draw(&mut e);
+        (dir, e)
+    }
+
+    fn hidden(e: &mut Editor) -> Vec<(usize, usize)> {
+        let o = &mut e.open[e.cur];
+        o.folds.update(&o.buf);
+        o.folds.hidden()
+    }
+
+    #[test]
+    fn a_jump_into_a_closed_fold_opens_it_and_closing_one_over_the_cursor_takes_it_along() {
+        let (_dir, mut e) = folded();
+        press(&mut e, "<space>zc");
+        assert_eq!(hidden(&mut e), vec![(0, 11)]);
+        assert_eq!(press(&mut e, "/x4<ret>").1, 5);
+        assert_eq!(hidden(&mut e), vec![]);
+        press(&mut e, "gg<space>zc:7<ret>");
+        assert_eq!(hidden(&mut e), vec![]);
+        assert_eq!(press(&mut e, "4j<space>zc"), (0, 0));
+        assert_eq!(hidden(&mut e), vec![(0, 11)]);
+    }
+
     #[test]
     fn capital_z_keeps_the_view_keys_until_esc() {
         let (_dir, mut e) = editor(100);

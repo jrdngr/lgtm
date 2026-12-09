@@ -9,9 +9,6 @@ use super::objects::byte_range;
 /// The brackets that nest, open and close.
 const BRACKETS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')];
 
-/// Chars that pair with themselves for `mm`.
-const PAIRED: [char; 4] = ['"', '\'', '`', '|'];
-
 /// The pair a surround char stands for, open and close.
 pub fn pair(c: char) -> (char, char) {
     BRACKETS
@@ -164,8 +161,8 @@ fn closest(b: &Buffer, n: usize) -> Option<(usize, usize)> {
     None
 }
 
-/// Where the bracket or quote at `at` pairs up, or with a grammar, off a bracket, the close
-/// of the pair around it.
+/// Where the bracket at `at` pairs up, or a quote the grammar pairs, or with a grammar, off
+/// a bracket, the close of the pair around it.
 pub fn matching(b: &Buffer, at: usize) -> Option<usize> {
     let other = |(o, c): (usize, usize)| if at == c { o } else { c };
     let around = syntax_pairs(b, at, at).and_then(|p| p.first().copied());
@@ -179,8 +176,6 @@ pub fn matching(b: &Buffer, at: usize) -> Option<usize> {
             true => nth_close(b, open, close, at, 1),
             false => nth_open(b, open, close, at, 1),
         }
-    } else if PAIRED.contains(&c) {
-        same_at(b, at).map(other)
     } else {
         None
     };

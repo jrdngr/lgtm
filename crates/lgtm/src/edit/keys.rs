@@ -625,12 +625,9 @@ impl Keys {
     fn finish(&mut self, b: &mut Buffer, wait: Await, c: char) -> Action {
         match wait {
             Await::Find { forward, till } => {
-                let mut to = None;
+                let mut to = Some(b.sel.head);
                 for _ in 0..self.times {
-                    match motion::find_char(b, to.unwrap_or(b.sel.head), c, forward, till) {
-                        Some(next) => to = Some(next),
-                        None => break,
-                    }
+                    to = to.and_then(|at| motion::find_char(b, at, c, forward, till));
                 }
                 if let Some(to) = to {
                     self.take(b, (b.sel.head, to));

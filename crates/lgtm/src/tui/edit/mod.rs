@@ -442,13 +442,11 @@ impl Editor {
     }
 
     /// A click in the sidebar opens a file or a folder, and the wheel scrolls it. Over the
-    /// text the wheel scrolls the view three lines a notch, and the cursor with it, as the
-    /// review does, unless there's a selection to keep. A click or a drag moves the cursor or
+    /// text the wheel scrolls the view three lines a notch, the cursor moving only to stay in
+    /// its margin, unless there's a selection to keep. A click or a drag moves the cursor or
     /// selects, and an Alt-click stretches the selection.
     pub fn mouse(&mut self, ev: ratatui::crossterm::event::MouseEvent) {
-        use ratatui::crossterm::event::{
-            KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind,
-        };
+        use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
         if self.finder.is_some() {
             return;
         }
@@ -468,15 +466,14 @@ impl Editor {
             return;
         }
         if !self.sidebar.contains(ev.column, ev.row) || self.drag_from.is_some() {
-            let (code, by) = match ev.kind {
-                MouseEventKind::ScrollDown => (KeyCode::Down, 3),
-                MouseEventKind::ScrollUp => (KeyCode::Up, -3),
+            let by = match ev.kind {
+                MouseEventKind::ScrollDown => 3,
+                MouseEventKind::ScrollUp => -3,
                 kind => {
                     let extend = ev.modifiers.contains(KeyModifiers::ALT);
                     return self.text_mouse(kind, ev.column, ev.row, extend);
                 }
             };
-            self.scroll_view(by);
             // A selection stays put while the view moves over the text.
             let keep = self.keys.mode == Mode::Select
                 || self.drag_from.is_some()
@@ -484,14 +481,9 @@ impl Editor {
                     .open
                     .get(self.cur)
                     .is_some_and(|o| o.buf.sel.anchor != o.buf.sel.head);
-            if keep {
-                if let Some(o) = self.open.get_mut(self.cur) {
-                    o.loose = true;
-                }
-                return;
-            }
-            for _ in 0..3 {
-                self.key(KeyEvent::new(code, KeyModifiers::NONE));
+            self.scroll_by(by, keep);
+            if keep && let Some(o) = self.open.get_mut(self.cur) {
+                o.loose = true;
             }
             return;
         }
@@ -763,21 +755,6 @@ impl Editor {
         }
     }
 
-    /// Moves the view `by` lines that show, keeping the last line at the bottom at most.
-    fn scroll_view(&mut self, by: isize) {
-        let height = self.height;
-        let Some(open) = self.open.get_mut(self.cur) else {
-            return;
-        };
-        let visible = open.folds.visible(open.buf.last_line());
-        let at = visible.partition_point(|&l| l < open.top) as isize + by;
-        let most = visible.len().saturating_sub(height) as isize;
-        open.top = visible
-            .get(at.clamp(0, most.max(0)) as usize)
-            .copied()
-            .unwrap_or(0);
-    }
-
     pub fn current(&self) -> Option<&Buffer> {
         self.open.get(self.cur).map(|o| &o.buf)
     }
@@ -975,6 +952,7 @@ impl Editor {
         if inserting && (self.signature_key(&key) || self.menu_key(&key)) {
             return Outcome::None;
         }
+        self.map_jumps();
         let Some(open) = self.open.get_mut(self.cur) else {
             return Outcome::None;
         };
@@ -1021,12 +999,6 @@ impl Editor {
             return self.switch(to);
         }
         self.act(action);
-        if let Some(open) = self.open.get_mut(self.cur) {
-            // Whatever moved the cursor into a closed fold opens it.
-            open.folds.update(&open.buf);
-            let line = open.buf.line_of(open.buf.sel.head);
-            open.folds.reveal(line);
-        }
         Outcome::None
     }
 
@@ -1128,8 +1100,19 @@ impl Editor {
             }
             Action::Fold(fold) => {
                 if let Some(open) = self.open.get_mut(self.cur) {
-                    let line = open.buf.line_of(open.buf.sel.head);
+                    let b = &mut open.buf;
+                    let line = b.line_of(b.sel.head);
                     open.folds.apply(fold, line);
+                    // A fold closed over the cursor takes it to the line it shows on.
+                    let over = open
+                        .folds
+                        .hidden()
+                        .into_iter()
+                        .find(|&(s, e)| s < line && line <= e);
+                    if let Some((start, _)) = over {
+                        b.sel = Sel::point(b.line_start(start));
+                        b.extra.clear();
+                    }
                 }
             }
         }
@@ -1169,29 +1152,6 @@ mod tests {
         assert!(!rendered(&e) && !e.render_markdown);
         e.open("c.md", 1).unwrap();
         assert!(!rendered(&e));
-    }
-
-    #[test]
-    fn the_wheel_over_the_text_scrolls_the_view_and_the_cursor_with_it() {
-        use ratatui::crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
-        let (_dir, mut e) = editor_on(&"x\n".repeat(10));
-        let line = |e: &Editor| e.current().map(|b| b.line_of(b.sel.head));
-        let start = line(&e).unwrap();
-        let wheel = |kind| MouseEvent {
-            kind,
-            column: 50,
-            row: 5,
-            modifiers: KeyModifiers::NONE,
-        };
-        e.height = 4;
-        e.mouse(wheel(MouseEventKind::ScrollDown));
-        assert_eq!((line(&e), e.open[0].top), (Some(start + 3), 3));
-        e.mouse(wheel(MouseEventKind::ScrollDown));
-        e.mouse(wheel(MouseEventKind::ScrollDown));
-        // The view stops with the last line at the bottom.
-        assert_eq!(e.open[0].top, 6);
-        e.mouse(wheel(MouseEventKind::ScrollUp));
-        assert_eq!(e.open[0].top, 3);
     }
 
     #[test]

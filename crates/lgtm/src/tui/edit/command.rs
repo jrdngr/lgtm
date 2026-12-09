@@ -164,6 +164,7 @@ impl Editor {
         if saved.removed {
             let name = o.buf.name.clone();
             self.open.remove(i);
+            self.jumps.remove(&name);
             self.cur = self.cur.min(self.open.len().saturating_sub(1));
             self.sidebar.remove(&name);
             if self.open.is_empty() {
@@ -195,9 +196,11 @@ impl Editor {
     fn save_as(&mut self, path: &str) {
         let name = self.name_of(path);
         let full = self.root.join(&name);
+        self.map_jumps();
         let Some(o) = self.open.get_mut(self.cur) else {
             return;
         };
+        self.jumps.rename(&o.buf.name, &name);
         o.buf.path = full;
         o.buf.name = name;
         o.buf.base = None;

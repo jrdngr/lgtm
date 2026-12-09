@@ -305,6 +305,7 @@ impl Editor {
     /// Moves the cursor to the start of the problem `pick` picks from the problems' starts,
     /// first in the text first, and the cursor. Select mode extends to it.
     fn go_problem(&mut self, pick: impl Fn(&[usize], usize) -> Option<usize>) {
+        self.map_jumps();
         let Some(o) = self.open.get_mut(self.cur) else {
             return;
         };

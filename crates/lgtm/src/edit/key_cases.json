@@ -9,6 +9,7 @@
     ["a\r\n[b]", "h", "a[\r]\nb"],
     ["ab[c]", "hh", "[a]bc"],
     ["ab[c]", "l", "ab[c]"],
+    ["ab[\r]\n", "l", "ab[\r]\n"],
     ["[a]b", "h", "[a]b"],
     ["[a]b\ncd", "v3l", "[ab\nc]d"]
   ],
@@ -58,7 +59,11 @@
     ["[a]b\ncd", "tc", "[ab\n]cd"],
     ["ab\nc[d]", "Fa", "[<ab\ncd]"],
     ["ab\nc[d]", "Tb", "ab[<\ncd]"],
-    ["[a]x\nx\nx", "2fx", "[ax\nx]\nx"]
+    ["[a]x\nx\nx", "2fx", "[ax\nx]\nx"],
+    ["[a]x\nx\nx", "4fx", "[a]x\nx\nx"],
+    ["[a]bcb", "3tb", "[a]bcb"],
+    ["[a]\r\nb", "tb", "[a\r]\nb"],
+    ["[a]\r\nb", "vtb", "[a\r]\nb"]
   ],
   "goto keys go to file and line ends": [
     ["ab\n  c[d]", "gg", "[a]b\n  cd"],
@@ -267,7 +272,8 @@
     ["f[(]a(b))", "mm", "f(a(b)[)]"],
     ["f(a(b)[)]", "mm", "f[(]a(b))"],
     ["f[(]ab)", "vmm", "f[(ab)]"],
-    ["a [\"]b\"", "mm", "a \"b[\"]"],
+    ["a [\"]b\"", "mm", "a [\"]b\""],
+    ["it[']s (a)", "mm", "it[']s (a)"],
     ["[a](b)", "mm", "[a](b)"]
   ],
   "mip and map select paragraphs": [
@@ -276,7 +282,9 @@
     ["a\n\n[b]", "map", "a\n[\nb]"],
     ["a\n[\n]b\n", "mip", "a\n\n[b\n]"],
     ["a\n[\n]", "mip", "[a\n]\n"],
-    ["[a]\n\nb\n\nc", "2mip", "[a\n\nb\n]\nc"]
+    ["[a]\n\nb\n\nc", "2mip", "[a\n\nb\n]\nc"],
+    ["[a]\r\nb\r\n\r\nc\r\n", "mip", "[a\r\nb\r\n]\r\nc\r\n"],
+    ["[a]\r\nb\r\n\r\nc\r\n", "map", "[a\r\nb\r\n\r\n]c\r\n"]
   ],
   "] p and [ p go by paragraphs": [
     ["[a]\nb\n\nc\nd", "]p", "[a\nb\n\n]c\nd"],
@@ -284,12 +292,20 @@
     ["[a]\n\nb\n\nc", "2]p", "[a\n\nb\n\n]c"],
     ["a\n\nc[d]", "[p", "a\n\n[<cd]"],
     ["a\n\nc[d]", "[p[p", "[<a\n\n]cd"],
-    ["[a]\n\nb\n\nc", "v]p]p", "[a\n\nb\n\n]c"]
+    ["[a]\n\nb\n\nc", "v]p]p", "[a\n\nb\n\n]c"],
+    ["[a]\r\nb\r\n\r\nc\r\n", "]p", "[a\r\nb\r\n\r\n]c\r\n"],
+    ["a\r\n[\r]\nb\r\nc", "]p", "a\r\n\r\n[b\r\nc]"],
+    ["a\r\n\r\nc[d]", "[p", "a\r\n\r\n[<cd]"],
+    ["a\r\n\r\nc[d]", "[p[p", "[<a\r\n\r\n]cd"]
   ],
   "] space and [ space add blank lines": [
     ["a[b]\nc", "]<space>", "a[b]\n\nc"],
     ["a[b]\nc", "[<space>", "\na[b]\nc"],
     ["a[b]\nc", "2]<space>", "a[b]\n\n\nc"],
-    ["a[b]\nc", "]<space>u", "a[b]\nc"]
+    ["a[b]\nc", "]<space>u", "a[b]\nc"],
+    ["a[b]\r\nc", "]<space>", "a[b]\r\n\r\nc"],
+    ["a[b]\r\nc", "[<space>", "\r\na[b]\r\nc"],
+    ["a\n[b]", "]<space>", "a\n[b]\n\n"],
+    ["a\r\n[b]", "2]<space>", "a\r\n[b]\r\n\r\n\r\n"]
   ]
 }

@@ -171,7 +171,11 @@ pub enum Align {
 impl Cmd {
     /// Whether it saves the selection to the jumplist before it moves.
     pub fn jumps(self) -> bool {
-        matches!(self, FileStart | FileEnd)
+        match self {
+            FileStart | FileEnd | EdgeChange { .. } => true,
+            Goto { to, .. } => to != Target::Paragraph,
+            _ => false,
+        }
     }
 
     /// Whether it changes the text.
