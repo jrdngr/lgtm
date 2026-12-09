@@ -69,7 +69,7 @@ pub fn syntax(name: &str) -> Color {
         "constructor" | "function" => rgb(0xdcdcaa),
         "escape" => rgb(0xd7ba7d),
         "label" | "property" | "variable" | "variable.parameter" => rgb(0x9cdcfe),
-        "keyword.decl" | "format" => rgb(0x569cd6),
+        "keyword.decl" | "format" | "constant.language" => rgb(0x569cd6),
         "constant.named" => rgb(0x4fc1ff),
         "module" | "tag" | "type" => rgb(0x4ec9b0),
         "string" => rgb(0xce9178),

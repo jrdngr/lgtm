@@ -291,6 +291,7 @@ const RUST_LAST: &str = r#"
 (mutable_specifier) @keyword.decl
 (crate) @keyword.decl
 (super) @keyword.decl
+(boolean_literal) @constant.language
 
 (scoped_identifier path: (identifier) @module)
 (scoped_type_identifier path: (identifier) @module)
@@ -308,4 +309,40 @@ const RUST_LAST: &str = r#"
 ((use_list (identifier) @type) (#match? @type "^[A-Z]"))
 ((use_declaration argument: (scoped_identifier name: (identifier) @type))
  (#match? @type "^[A-Z]"))
+"#;
+
+/// What JavaScript and TypeScript highlights end with, to color the way VS Code's Dark+
+/// does: declaration and operator keywords apart from control flow, named constants apart
+/// from classes, and a template's `${` `}`.
+pub(super) const JS_LAST: &str = r#"
+["const" "let" "var" "function" "class" "new" "typeof" "instanceof" "void" "delete" "async"
+ "static" "get" "set" "extends" "in" "of"] @keyword.decl
+[(true) (false) (null) (undefined)] @constant.language
+((identifier) @type (#match? @type "^[A-Z]"))
+([(identifier) (shorthand_property_identifier) (shorthand_property_identifier_pattern)]
+ @constant.named (#match? @constant.named "^[A-Z_][A-Z\\d_]+$"))
+(template_substitution "${" @format "}" @format)
+"#;
+
+pub(super) const TS_LAST: &str = r#"
+["abstract" "declare" "enum" "implements" "interface" "keyof" "namespace" "private"
+ "protected" "public" "type" "readonly" "override" "satisfies"] @keyword.decl
+"#;
+
+/// What Python's highlights end with, the same way: and an f-string's `{` `}`.
+pub(super) const PYTHON_LAST: &str = r#"
+["def" "class" "lambda" "global" "nonlocal" "async" "and" "or" "not" "in" "is" "is not"
+ "not in"] @keyword.decl
+[(none) (true) (false)] @constant.language
+((identifier) @type (#match? @type "^[A-Z]"))
+((identifier) @constant.named (#match? @constant.named "^[A-Z][A-Z\\d_]+$"))
+(interpolation "{" @format "}" @format)
+(interpolation (type_conversion) @format)
+(interpolation (format_specifier) @format)
+"#;
+
+/// What Go's highlights end with, the same way.
+pub(super) const GO_LAST: &str = r#"
+["chan" "const" "func" "interface" "map" "package" "struct" "type" "var"] @keyword.decl
+[(true) (false) (nil) (iota)] @constant.language
 "#;

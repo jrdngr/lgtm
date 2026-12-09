@@ -162,7 +162,7 @@ fn html_highlights_its_script_and_dockerfiles_are_found_by_name() {
     let lines = highlight_file("a.html", "<script>\nconst x = 1;\n</script>\n");
     let keyword = HIGHLIGHT_NAMES
         .iter()
-        .position(|n| *n == "keyword")
+        .position(|n| *n == "keyword.decl")
         .unwrap() as u8;
     assert!(
         lines[1].iter().any(|s| s.0 == Some(keyword)),
@@ -399,4 +399,35 @@ fn rust_colors_names_keywords_and_format_strings_like_dark_plus() {
     assert_eq!(class_at(4, 4), Some("constant.named"));
     assert_eq!(class_at(4, 9), Some("type"));
     assert_eq!(class_at(4, 15), Some("constant.named"));
+}
+
+#[test]
+fn js_python_and_go_color_like_dark_plus() {
+    let class_at = |path: &str, src: &str, line: usize, col: u32| {
+        let lines = highlight_file(path, src);
+        let mut end = 0;
+        let seg = lines[line].iter().find(|s| {
+            end += s.1;
+            end > col
+        });
+        seg.and_then(|s| s.0).map(|c| HIGHLIGHT_NAMES[c as usize])
+    };
+    let js = "const MAX = 1;\nif (x) return `a${b}`;\n";
+    assert_eq!(class_at("a.ts", js, 0, 0), Some("keyword.decl"));
+    assert_eq!(class_at("a.ts", js, 0, 6), Some("constant.named"));
+    assert_eq!(class_at("a.ts", js, 1, 0), Some("keyword"));
+    assert_eq!(class_at("a.js", js, 1, 16), Some("format"));
+    assert_eq!(class_at("a.js", js, 1, 18), Some("variable"));
+    let py = "def f(x):\n    return f\"{x!r}\" if x is None else Foo()\n";
+    assert_eq!(class_at("a.py", py, 0, 0), Some("keyword.decl"));
+    assert_eq!(class_at("a.py", py, 1, 4), Some("keyword"));
+    assert_eq!(class_at("a.py", py, 1, 13), Some("format"));
+    assert_eq!(class_at("a.py", py, 1, 15), Some("format"));
+    assert_eq!(class_at("a.py", py, 1, 25), Some("keyword.decl"));
+    assert_eq!(class_at("a.py", py, 1, 28), Some("constant.language"));
+    assert_eq!(class_at("a.py", py, 1, 38), Some("type"));
+    let go = "func f() bool {\n\treturn true\n}\n";
+    assert_eq!(class_at("a.go", go, 0, 0), Some("keyword.decl"));
+    assert_eq!(class_at("a.go", go, 1, 1), Some("keyword"));
+    assert_eq!(class_at("a.go", go, 1, 8), Some("constant.language"));
 }

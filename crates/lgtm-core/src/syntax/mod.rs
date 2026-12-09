@@ -46,6 +46,7 @@ pub const HIGHLIGHT_NAMES: &[&str] = &[
     "keyword.decl",
     "constant.named",
     "format",
+    "constant.language",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

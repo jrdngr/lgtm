@@ -114,8 +114,15 @@ pub(super) fn lang_named(name: &str) -> Option<&'static Lang> {
 
 /// Languages by key, built once.
 pub(super) static LANGS: LazyLock<HashMap<&'static str, Lang>> = LazyLock::new(|| {
-    let js_highlights = tree_sitter_javascript::HIGHLIGHT_QUERY;
-    let ts_highlights = [js_highlights, tree_sitter_typescript::HIGHLIGHTS_QUERY].concat();
+    let js = tree_sitter_javascript::HIGHLIGHT_QUERY;
+    let js_highlights = &[js, JS_LAST].concat();
+    let ts_highlights = [
+        js,
+        tree_sitter_typescript::HIGHLIGHTS_QUERY,
+        JS_LAST,
+        TS_LAST,
+    ]
+    .concat();
     let jsx_highlights = tree_sitter_javascript::JSX_HIGHLIGHT_QUERY;
     let ts_symbols = [JS_SYMBOLS, TS_SYMBOLS].concat();
     let js_leading: &[&str] = &["decorator", "comment"];
@@ -138,7 +145,7 @@ pub(super) static LANGS: LazyLock<HashMap<&'static str, Lang>> = LazyLock::new(|
             Lang::new(
                 tree_sitter_python::LANGUAGE.into(),
                 "python",
-                tree_sitter_python::HIGHLIGHTS_QUERY,
+                &[tree_sitter_python::HIGHLIGHTS_QUERY, PYTHON_LAST].concat(),
                 "",
             )
             .symbols(PYTHON_SYMBOLS)
@@ -174,7 +181,7 @@ pub(super) static LANGS: LazyLock<HashMap<&'static str, Lang>> = LazyLock::new(|
             Lang::new(
                 tree_sitter_javascript::LANGUAGE.into(),
                 "javascript",
-                &[js_highlights, jsx_highlights].concat(),
+                &[js_highlights.as_str(), jsx_highlights].concat(),
                 "",
             )
             .symbols(JS_SYMBOLS)
@@ -186,7 +193,7 @@ pub(super) static LANGS: LazyLock<HashMap<&'static str, Lang>> = LazyLock::new(|
             Lang::new(
                 tree_sitter_go::LANGUAGE.into(),
                 "go",
-                tree_sitter_go::HIGHLIGHTS_QUERY,
+                &[tree_sitter_go::HIGHLIGHTS_QUERY, GO_LAST].concat(),
                 "",
             )
             .symbols(GO_SYMBOLS)
