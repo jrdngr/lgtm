@@ -11,13 +11,7 @@ use crate::tui::edit::code::word_start;
 /// span around it as the primary when its text there is the same, else its own word.
 /// A selection's anchor stays on its text when the edits leave it there. Returns what went in
 /// at the primary's gap.
-pub fn put(
-    b: &mut Buffer,
-    item: &Item,
-    from: usize,
-    enc: pos::Encoding,
-    more: bool,
-) -> Completed {
+pub fn put(b: &mut Buffer, item: &Item, from: usize, enc: pos::Encoding, more: bool) -> Completed {
     let head = b.sel.head;
     let (from, to, text) = match &item.edit {
         Some((range, text)) => {

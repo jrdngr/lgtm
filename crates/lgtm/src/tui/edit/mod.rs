@@ -13,11 +13,12 @@ mod guides;
 pub mod help;
 mod jumps;
 mod labels;
+mod peek;
 mod popup;
 mod problems;
+mod prompt;
 mod scroll;
 mod signature;
-mod prompt;
 mod split;
 
 use scroll::Place;
@@ -155,6 +156,8 @@ pub struct Editor {
     height: usize,
     /// The list `space` opened, over the text.
     finder: Option<finder::Finder>,
+    /// The list last closed, for `space '`.
+    last_finder: Option<finder::Finder>,
     /// The repo's files beside the text, open down to the buffer in view.
     sidebar: FileTree,
     /// Whether keys go to the sidebar.
@@ -230,6 +233,7 @@ impl Editor {
             history: prompt::Histories::default(),
             height: 20,
             finder: None,
+            last_finder: None,
             sidebar: FileTree::default(),
             in_sidebar: false,
             files: true,
@@ -682,6 +686,13 @@ impl Editor {
 
     /// Opens a list of `kind` to pick from.
     pub fn pick(&mut self, kind: Pick) {
+        if kind == Pick::Last {
+            if let Some(mut f) = self.last_finder.take() {
+                f.forget_peeks();
+                self.finder = Some(f);
+            }
+            return;
+        }
         let paths: Vec<(String, bool)> = match kind {
             Pick::OpenFiles => self
                 .open
@@ -689,9 +700,14 @@ impl Editor {
                 .map(|o| (o.buf.name.clone(), o.buf.dirty()))
                 .collect(),
             Pick::Files | Pick::Grep => self.listed(),
-            Pick::Found => vec![],
+            Pick::Found | Pick::Last => vec![],
         };
         self.finder = Some(finder::Finder::new(kind, &self.root, paths));
+    }
+
+    /// Closes the list, keeping it for `space '`.
+    fn close_finder(&mut self) {
+        self.last_finder = self.finder.take();
     }
 
     fn finder_key(&mut self, key: KeyEvent) -> Outcome {
@@ -701,26 +717,50 @@ impl Editor {
         match f.key(key) {
             finder::Outcome::None => {}
             finder::Outcome::Close => {
-                self.finder = None;
+                self.close_finder();
                 if self.open.is_empty() {
                     self.in_sidebar = true;
                 }
             }
-            finder::Outcome::Open(path, line) => {
-                self.finder = None;
-                self.push_jump();
-                match self.open(&path, line) {
-                    Ok(()) if line > 0 => self.place(Place::Align(keymap::Align::Center)),
-                    Ok(()) => {}
-                    Err(e) => self.notice = Some(format!("couldn't open {path}: {e}")),
-                }
+            finder::Outcome::Pick(it, finder::How::Here) => {
+                self.close_finder();
+                self.go_to(&it);
             }
-            finder::Outcome::Jump(path, line, col) => {
-                self.finder = None;
-                self.jump(&path, line, col);
+            finder::Outcome::Pick(it, finder::How::Behind) => self.go_to(&it),
+            finder::Outcome::Pick(it, finder::How::Split { right }) => {
+                let Some(host) = split::host() else {
+                    self.notice = Some("no pane to split".into());
+                    return Outcome::None;
+                };
+                self.close_finder();
+                let line = it.line.unwrap_or_else(|| {
+                    self.open
+                        .iter()
+                        .find(|o| o.buf.name == it.path)
+                        .map_or(1, |o| o.buf.line_of(o.buf.sel.head) as u32 + 1)
+                });
+                if let Err(e) = split::open(&host, &self.root.join(&it.path), line, right) {
+                    self.notice = Some(format!("couldn't open {}: {e}", it.path));
+                }
             }
         }
         Outcome::None
+    }
+
+    /// Opens a picked item: a place found at its char, else a file at its line.
+    fn go_to(&mut self, it: &finder::Item) {
+        let line = it.line.unwrap_or(0);
+        match it.col {
+            Some(col) => self.jump(&it.path, line.saturating_sub(1) as usize, col),
+            None => {
+                self.push_jump();
+                match self.open(&it.path, line) {
+                    Ok(()) if line > 0 => self.place(Place::Align(keymap::Align::Center)),
+                    Ok(()) => {}
+                    Err(e) => self.notice = Some(format!("couldn't open {}: {e}", it.path)),
+                }
+            }
+        }
     }
 
     /// Moves the view `by` lines that show, keeping the last line at the bottom at most.
@@ -1500,7 +1540,7 @@ mod tests {
         e.open("a.md", 1).unwrap();
         press(&mut e, "<space>p<space>");
         let keys: Vec<String> = e.pending_menu().into_iter().map(|(k, _)| k).collect();
-        assert_eq!(keys, ["f", "o", "/", "e", "b", "m", "p", "j", "d"]);
+        assert_eq!(keys, ["f", "o", "/", "'", "e", "b", "m", "p", "j", "d"]);
         press(&mut e, "c");
         assert_eq!(e.current().unwrap().text.to_string(), "# Title\n");
         press(&mut e, "<space>p");
@@ -1552,6 +1592,25 @@ mod tests {
             out = e.key(key);
         }
         out
+    }
+
+    #[test]
+    fn alt_enter_opens_behind_the_list_and_space_quote_brings_the_list_back_as_left() {
+        let (dir, mut e) = editor_on("one\n");
+        for f in ["b.txt", "c.txt"] {
+            std::fs::write(dir.path().join(f), "x\n").unwrap();
+        }
+        e.set_files(crate::tui::walk::list(dir.path()));
+        let name = |e: &Editor| e.current().map(|b| b.name.clone()).unwrap();
+        press(&mut e, "<space>ftxt<down><A-ret>");
+        let picked = name(&e);
+        assert!(e.finder.is_some() && picked != "a.txt");
+        press(&mut e, "<esc>");
+        e.open("a.txt", 0).unwrap();
+        press(&mut e, "<space>'");
+        assert!(e.finder.is_some());
+        press(&mut e, "<ret>");
+        assert_eq!((name(&e), e.finder.is_none()), (picked, true));
     }
 
     #[test]

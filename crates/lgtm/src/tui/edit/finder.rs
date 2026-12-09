@@ -1,6 +1,6 @@
 //! The lists `space` opens over the editor: the repo's files, the open buffers, and the lines
 //! of the repo that hold some text. Typing narrows the list. Files git ignores are left out
-//! until `C-i` takes them in.
+//! until `A-i` takes them in. On a wide screen the picked file shows beside the list.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -11,14 +11,17 @@ use lgtm_tui_kit::keybar;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 
+use super::peek::{Opened, Peek};
 use crate::edit::keymap::Pick;
 use crate::tui::paint::Canvas;
-use crate::tui::theme::{self, ACCENT, FG, HAIR, MUTED, PANEL, SEL};
+use crate::tui::theme::{self, ACCENT, FG, MUTED, PANEL, SEL};
 
 /// The most lines a search lists.
 const MAX_LINES: usize = 500;
 /// Files bigger than this aren't searched.
 const MAX_FILE: u64 = 1 << 20;
+/// The screen is wider than this for the file to show beside the list.
+const PEEK_WIDTH: u16 = 72;
 
 /// Something to pick: a file, and in a search the line from 1 and its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,9 +41,19 @@ pub struct Item {
 pub enum Outcome {
     None,
     Close,
-    Open(String, u32),
-    /// A place found: its file, line and char, from 0.
-    Jump(String, usize, usize),
+    /// The item picked, and where it opens.
+    Pick(Item, How),
+}
+
+/// Where a picked item opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// In place of the list.
+    Here,
+    /// Behind the list, which stays.
+    Behind,
+    /// In a split to the right or below.
+    Split { right: bool },
 }
 
 pub struct Finder {
@@ -58,6 +71,11 @@ pub struct Finder {
     found: Vec<Item>,
     sel: usize,
     top: usize,
+    /// Rows of the list as last drawn.
+    rows: usize,
+    /// Whether the picked file shows beside the list, when there's room.
+    peeking: bool,
+    peek: Peek,
 }
 
 impl Finder {
@@ -78,6 +96,9 @@ impl Finder {
             found: vec![],
             sel: 0,
             top: 0,
+            rows: 10,
+            peeking: true,
+            peek: Peek::default(),
         };
         f.narrow();
         f
@@ -104,6 +125,16 @@ impl Finder {
         }
         self.read_texts();
         self.narrow();
+    }
+
+    /// Whether the picked file shows beside the list, when there's room.
+    pub fn peeking(&self) -> bool {
+        self.peeking
+    }
+
+    /// Drops the files' texts read to show, so they show as they are now.
+    pub fn forget_peeks(&mut self) {
+        self.peek.forget();
     }
 
     /// Takes in ignored files, or leaves them out again.
@@ -164,6 +195,7 @@ impl Finder {
                     .collect()
             }
             Pick::Grep => self.grep(),
+            Pick::Last => vec![],
             Pick::Found => {
                 let at = |it: &Item| format!("{} {}", it.path, it.text);
                 let texts: Vec<String> = self.found.iter().map(at).collect();
@@ -220,27 +252,27 @@ impl Finder {
 
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let last = self.items.len().saturating_sub(1);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let page = self.rows.max(1);
         match key.code {
             KeyCode::Esc => return Outcome::Close,
             KeyCode::Char('c') if ctrl => return Outcome::Close,
-            KeyCode::Tab => self.toggle_ignored(),
-            KeyCode::Char('i') if ctrl => self.toggle_ignored(),
-            KeyCode::Enter => {
-                return match self.items.get(self.sel) {
-                    Some(it) if it.col.is_some() => Outcome::Jump(
-                        it.path.clone(),
-                        it.line.unwrap_or(1).saturating_sub(1) as usize,
-                        it.col.unwrap_or(0),
-                    ),
-                    Some(it) => Outcome::Open(it.path.clone(), it.line.unwrap_or(0)),
-                    None => Outcome::None,
-                };
-            }
-            KeyCode::Down => self.sel = (self.sel + 1).min(last),
-            KeyCode::Up => self.sel = self.sel.saturating_sub(1),
-            KeyCode::Char('n' | 'j') if ctrl => self.sel = (self.sel + 1).min(last),
-            KeyCode::Char('p' | 'k') if ctrl => self.sel = self.sel.saturating_sub(1),
+            KeyCode::Char('i') if alt => self.toggle_ignored(),
+            KeyCode::Char('t') if ctrl => self.peeking = !self.peeking,
+            KeyCode::Enter if alt => return self.picked(How::Behind),
+            KeyCode::Enter => return self.picked(How::Here),
+            KeyCode::Char('s') if ctrl => return self.picked(How::Split { right: false }),
+            KeyCode::Char('v') if ctrl => return self.picked(How::Split { right: true }),
+            KeyCode::Down | KeyCode::Tab => self.step(1),
+            KeyCode::Up | KeyCode::BackTab => self.step(-1),
+            KeyCode::Char('n' | 'j') if ctrl => self.step(1),
+            KeyCode::Char('p' | 'k') if ctrl => self.step(-1),
+            KeyCode::PageDown => self.step(page as isize),
+            KeyCode::PageUp => self.step(-(page as isize)),
+            KeyCode::Char('d') if ctrl => self.step(page as isize),
+            KeyCode::Char('u') if ctrl => self.step(-(page as isize)),
+            KeyCode::Home => self.sel = 0,
+            KeyCode::End => self.sel = self.items.len().saturating_sub(1),
             _ => {
                 if self.query.key(&key) == Edit::Changed {
                     self.narrow();
@@ -250,8 +282,49 @@ impl Finder {
         Outcome::None
     }
 
-    /// Draws the list in a box over the middle of `area`.
-    pub fn draw(&mut self, c: &mut Canvas, area: Rect) {
+    /// Moves the selection `by` items, wrapping around the ends.
+    fn step(&mut self, by: isize) {
+        let len = self.items.len() as isize;
+        if len > 0 {
+            self.sel = (self.sel as isize + by).rem_euclid(len) as usize;
+        }
+    }
+
+    fn picked(&self, how: How) -> Outcome {
+        match self.items.get(self.sel) {
+            Some(it) => Outcome::Pick(it.clone(), how),
+            None => Outcome::None,
+        }
+    }
+
+    /// Draws the list in a box over the middle of `area`, and the picked file beside it when
+    /// there's room, from the open buffers `open` or the disk.
+    pub fn draw(&mut self, c: &mut Canvas, area: Rect, open: &[Opened]) {
+        if !self.peeking || area.width <= PEEK_WIDTH {
+            let list = self.list_area(area);
+            return self.draw_list(c, list);
+        }
+        let w = (area.width * 9 / 10).min(area.width.saturating_sub(2));
+        let h = (area.height * 4 / 5).max(6).min(area.height);
+        let x0 = area.x + (area.width - w) / 2;
+        let y0 = area.y + (area.height - h) / 2;
+        let list = Rect::new(x0, y0, w / 2, h);
+        self.draw_list(c, list);
+        let Some(it) = self.items.get(self.sel) else {
+            return;
+        };
+        let opened = open.iter().find(|o| o.name == it.path);
+        let line = match it.line {
+            Some(l) => Some(l.saturating_sub(1) as usize),
+            None if self.kind == Pick::OpenFiles => opened.map(|o| o.cursor),
+            None => None,
+        };
+        let side = Rect::new(x0 + list.width, y0, w - list.width, h);
+        self.peek.draw(c, side, &self.root, &it.path, line, opened);
+    }
+
+    /// The list's box alone, over the middle of `area`.
+    fn list_area(&self, area: Rect) -> Rect {
         let share = if matches!(self.kind, Pick::Grep | Pick::Found) {
             3
         } else {
@@ -267,15 +340,13 @@ impl Finder {
         let h = (rows + 4).min(area.height);
         let x0 = area.x + (area.width - w) / 2;
         let y0 = area.y + (area.height - h) / 2;
-        let border = theme::fg(HAIR).bg(PANEL);
-        for y in y0..y0 + h {
-            c.fill(x0, y, w, PANEL);
-            c.put(x0, y, "│", border);
-            c.put(x0 + w - 1, y, "│", border);
-        }
-        let rule = "─".repeat(w.saturating_sub(2) as usize);
-        c.put(x0, y0, &format!("╭{rule}╮"), border);
-        c.put(x0, y0 + h - 1, &format!("╰{rule}╯"), border);
+        Rect::new(x0, y0, w, h)
+    }
+
+    /// Draws the query and the items in a box filling `area`.
+    fn draw_list(&mut self, c: &mut Canvas, area: Rect) {
+        let (x0, y0, w, h) = (area.x, area.y, area.width, area.height);
+        super::popup::frame(c, x0, y0, w, h);
         let x = c.put(x0 + 2, y0 + 1, "› ", theme::bold(ACCENT).bg(PANEL));
         keybar::typed(c, x, y0 + 1, self.query.text(), self.query.cursor());
         let count = match self.kind {
@@ -289,6 +360,7 @@ impl Finder {
             c.put(cx, y0 + 1, &count, theme::fg(MUTED).bg(PANEL));
         }
         let height = h.saturating_sub(4) as usize;
+        self.rows = height;
         if self.sel < self.top {
             self.top = self.sel;
         } else if height > 0 && self.sel >= self.top + height {
@@ -427,7 +499,7 @@ mod tests {
         typed(&mut f, "revmod");
         assert_eq!(f.items.len(), 1);
         let enter = f.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        assert!(matches!(enter, Outcome::Open(p, 0) if p == "src/review/mod.rs"));
+        assert!(matches!(enter, Outcome::Pick(it, How::Here) if it.path == "src/review/mod.rs"));
     }
 
     #[test]
@@ -454,11 +526,13 @@ mod tests {
         typed(&mut f, "Two");
         assert_eq!(f.items.len(), 1);
         let enter = f.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        assert!(matches!(enter, Outcome::Open(p, 2) if p == "a.rs"));
+        assert!(
+            matches!(enter, Outcome::Pick(it, How::Here) if it.path == "a.rs" && it.line == Some(2))
+        );
     }
 
     #[test]
-    fn ctrl_i_takes_in_ignored_files_and_leaves_them_out_again() {
+    fn alt_i_takes_in_ignored_files_and_leaves_them_out_again() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("target")).unwrap();
         std::fs::write(dir.path().join("a.rs"), "two\n").unwrap();
@@ -466,13 +540,55 @@ mod tests {
         let mut f = Finder::new(Pick::Grep, dir.path(), paths(&["a.rs"]));
         typed(&mut f, "two");
         assert_eq!(f.items.len(), 1);
-        let ctrl_i = KeyEvent::new(KeyCode::Char('i'), KeyModifiers::CONTROL);
-        f.key(ctrl_i);
+        let alt_i = KeyEvent::new(KeyCode::Char('i'), KeyModifiers::ALT);
+        f.key(alt_i);
         assert!(f.with_ignored());
         let mut found: Vec<&str> = f.items.iter().map(|it| it.path.as_str()).collect();
         found.sort();
         assert_eq!(found, ["a.rs", "target/b.rs"]);
-        f.key(ctrl_i);
+        f.key(alt_i);
         assert_eq!(f.items.len(), 1);
+    }
+
+    fn press(f: &mut Finder, keys: &str) -> Vec<usize> {
+        crate::edit::spec::keys(keys)
+            .into_iter()
+            .map(|k| {
+                f.key(k);
+                f.sel
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tab_steps_through_the_list_wrapping_and_pages_go_by_the_rows_shown() {
+        let names: Vec<String> = (0..10).map(|n| format!("f{n}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut f = Finder::new(Pick::Files, Path::new("."), paths(&names));
+        f.rows = 4;
+        assert_eq!(press(&mut f, "<S-tab><tab><tab>"), [9, 0, 1]);
+        f.key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));
+        assert_eq!(f.sel, 5);
+        assert_eq!(press(&mut f, "<C-d><C-u>"), [9, 5]);
+        f.key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE));
+        assert_eq!(f.sel, 1);
+        assert_eq!(press(&mut f, "<end><home><up><C-p><down>"), [9, 0, 9, 8, 9]);
+    }
+
+    #[test]
+    fn alt_enter_opens_behind_the_list_and_ctrl_s_ctrl_v_in_splits() {
+        let mut f = Finder::new(Pick::Files, Path::new("."), paths(&["a.rs", "b.rs"]));
+        f.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        let how = |out| match out {
+            Outcome::Pick(it, how) => Some((it.path, how)),
+            _ => None,
+        };
+        let alt_enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT);
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        assert_eq!(how(f.key(alt_enter)), Some(("b.rs".into(), How::Behind)));
+        let below = Some(("b.rs".into(), How::Split { right: false }));
+        assert_eq!(how(f.key(ctrl('s'))), below);
+        let right = Some(("b.rs".into(), How::Split { right: true }));
+        assert_eq!(how(f.key(ctrl('v'))), right);
     }
 }

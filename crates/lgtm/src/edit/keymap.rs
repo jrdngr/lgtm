@@ -343,6 +343,8 @@ pub enum Pick {
     Grep,
     /// Places a language server found: references, or problems.
     Found,
+    /// The list picked from last, as it was left.
+    Last,
 }
 
 /// The modes a binding works in.
@@ -536,6 +538,7 @@ pub const BINDS: &[Bind] = &[
     b("space f", Pick(Pick::Files), Both, "files"),
     b("space o", Pick(Pick::OpenFiles), Both, "open files"),
     b("space /", Pick(Pick::Grep), Both, "search"),
+    b("space '", Pick(Pick::Last), Both, "last list"),
     b("space e", Sidebar, Both, "file tree"),
     b("space b", ToggleSidebar, Both, "toggle file tree"),
     b("space w", ToggleWrap, Both, "toggle word wrap"),

@@ -13,8 +13,8 @@ use super::motion;
 use super::objects;
 use super::ops::{self, Register};
 use super::repeat::{Entry, LastInsert};
-use super::surround;
 use super::search;
+use super::surround;
 
 /// The biggest count a command takes.
 const MAX_COUNT: usize = 100_000;

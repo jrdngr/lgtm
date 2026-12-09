@@ -97,6 +97,7 @@ const FILES: &[(&str, &str)] = &[
     ("space o", "open files"),
     ("g n  g p", "next, previous open file"),
     ("space /", "search files"),
+    ("space '", "last list"),
     ("space e", "file tree"),
     ("space b", "toggle file tree"),
     ("C-w v  C-w s", "split right, below"),

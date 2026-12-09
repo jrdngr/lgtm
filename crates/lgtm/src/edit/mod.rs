@@ -16,10 +16,10 @@ pub mod multi;
 pub mod objects;
 pub mod ops;
 pub mod pairs;
-pub mod repeat;
 mod paragraph;
-mod surround;
+pub mod repeat;
 pub mod search;
+mod surround;
 pub mod wrap;
 
 #[cfg(test)]

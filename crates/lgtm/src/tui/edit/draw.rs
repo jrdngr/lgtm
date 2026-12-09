@@ -7,6 +7,7 @@ use ratatui::style::{Color, Style};
 
 use super::click::TextRow;
 use super::guides;
+use super::peek::Opened;
 use super::{Editor, Open};
 use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::gutter::{self, Mark};
@@ -110,8 +111,9 @@ impl Editor {
         if let Some(f) = self.finder.as_ref() {
             let mut hints = vec![("↑ ↓", "move", false), ("Enter", "open", false)];
             if f.kind != Pick::OpenFiles {
-                hints.push(("C-i", "ignored", f.with_ignored()));
+                hints.push(("A-i", "ignored", f.with_ignored()));
             }
+            hints.push(("C-t", "preview", f.peeking()));
             hints.push(("Esc", "close", false));
             return hints;
         }
@@ -237,7 +239,17 @@ impl Editor {
         self.draw_text(c, body);
         self.draw_popups(c, body);
         if let Some(f) = self.finder.as_mut() {
-            f.draw(c, full);
+            let open: Vec<Opened> = self
+                .open
+                .iter()
+                .map(|o| Opened {
+                    name: &o.buf.name,
+                    version: o.buf.version,
+                    text: &o.buf.text,
+                    cursor: o.buf.line_of(o.buf.sel.head),
+                })
+                .collect();
+            f.draw(c, full, &open);
         }
     }
 
