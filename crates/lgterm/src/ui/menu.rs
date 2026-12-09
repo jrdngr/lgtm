@@ -3,12 +3,14 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
-    Point, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, px, rgb,
+    AnyElement, App, AppContext, Context, DragMoveEvent, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Window,
+    anchored, deferred, div, px, rgb,
 };
 
 use super::Workspace;
 use super::actions::{self, COMMANDS};
+use super::branch::Nothing;
 use super::overlay::Overlay;
 use super::rename::Target;
 use crate::agents::Kind;
@@ -71,6 +73,9 @@ enum Item {
 const SEPARATOR: f32 = 9.;
 /// The space colors' height: two rows and the shade slider, with padding.
 const SWATCHES: f32 = 7. + 16. + 6. + 16. + 8. + SLIDER + 7.;
+/// A drag along the shade slider.
+struct ShadeDrag;
+
 /// The shade slider's height.
 const SLIDER: f32 = 16.;
 
@@ -234,7 +239,6 @@ impl Workspace {
     }
 
     fn set_color(&mut self, space: SpaceId, color: usize, cx: &mut Context<Self>) {
-        self.overlay = None;
         self.model.set_color(space, color);
         cx.notify();
     }
@@ -437,6 +441,7 @@ impl Workspace {
                     .collect();
                 Some(
                     self.menu_list("submenu-item", None, groups, cx)
+                        .occlude()
                         .mt(px(top))
                         .ml(px(-4.)),
                 )
@@ -445,6 +450,7 @@ impl Workspace {
         };
         let list = self
             .menu_list("menu-item", swatches, items, cx)
+            .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let menus = div()
             .flex()
@@ -539,18 +545,23 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(move |w, _, _, cx| w.set_shade(space, step, cx)),
                 )
-                .on_mouse_move(cx.listener(move |w, e: &gpui::MouseMoveEvent, _, cx| {
-                    if e.pressed_button == Some(MouseButton::Left) {
-                        w.set_shade(space, step, cx);
-                    }
-                }))
                 .children(knob)
         });
         div()
+            .id("shade-slider")
             .relative()
             .w(px(16. * ROW as f32 + 6. * (ROW - 1) as f32))
             .h(px(SLIDER))
             .mt(px(2.))
+            // A drag keeps the pointer here: nothing under the menu or beside it reacts.
+            .on_drag(ShadeDrag, |_, _, _, cx| cx.new(|_| Nothing))
+            .on_drag_move(cx.listener(move |w, ev: &DragMoveEvent<ShadeDrag>, _, cx| {
+                let b = ev.bounds;
+                let at = (ev.event.position.x - b.origin.x) / b.size.width;
+                let place = (at * STEPS.len() as f32).floor();
+                let place = place.clamp(0., (STEPS.len() - 1) as f32) as usize;
+                w.set_shade(space, STEPS[place], cx);
+            }))
             .child(track)
             .child(div().absolute().inset_0().flex().children(stops))
             .into_any_element()
