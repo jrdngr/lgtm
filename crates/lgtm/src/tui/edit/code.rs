@@ -322,8 +322,8 @@ impl Editor {
         self.finder = Some(Finder::found(&self.root, items));
     }
 
-    /// The messages of the problems under the cursor, else of the one shown at its line's
-    /// end, as markdown that keeps their line breaks.
+    /// The messages of the problems under the cursor, else of its line's worst, as markdown
+    /// that keeps their line breaks.
     fn cursor_problems(&self) -> Vec<String> {
         let Some(o) = self.open.get(self.cur) else {
             return vec![];
@@ -343,7 +343,7 @@ impl Editor {
             .collect()
     }
 
-    /// The cursor's problem, else the worst on its line, for the end of the line.
+    /// The cursor's problem, else the worst on its line.
     pub(super) fn line_problem(&self) -> Option<(usize, Problem)> {
         let o = self.open.get(self.cur)?;
         let b = &o.buf;

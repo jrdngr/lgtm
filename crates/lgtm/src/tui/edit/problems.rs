@@ -11,7 +11,8 @@ use super::Editor;
 use super::code::color;
 use crate::edit::wrap::column;
 use crate::tui::paint::Canvas;
-use crate::tui::theme::{self, ACCENT_ROW, AMBER_ROW, BG, RED_ROW};
+use crate::tui::review::wrap::wrap;
+use crate::tui::theme::{self, ACCENT_ROW, AMBER_ROW, BG, PANEL, RED_ROW};
 
 /// The most chars of one problem tinted.
 const MAX_TINT: usize = 2000;
@@ -76,23 +77,113 @@ impl Editor {
         if self.keys.mode == crate::edit::keys::Mode::Insert {
             return;
         }
-        let Some((line, p)) = self.line_problem() else {
+        let head = b.sel.head;
+        let Some(p) = problems.iter().find(|p| p.from <= head && head < p.to) else {
             return;
         };
-        let Some((x, y)) = cell(b.line_end(line)) else {
+        let Some((hx, y)) = cell(head) else {
             return;
         };
-        let x = x + 2;
-        let room = body.right().saturating_sub(x) as usize;
-        if room < 8 {
-            return;
+        // Hangs from the problem's start when that's on the cursor's row.
+        let x = match cell(p.from) {
+            Some((x, py)) if py == y => x,
+            _ => hx,
+        };
+        draw_message(c, body, x, y, &p.message, color(p.severity));
+    }
+}
+
+/// The widest a message box gets, and the narrowest before it moves left of its problem.
+const MAX_W: u16 = 100;
+const MIN_W: u16 = 40;
+
+/// Draws `message` over the text in `body`, hanging from the problem at `x`, `y`: on the
+/// rows under it, else over it when they don't fit.
+fn draw_message(c: &mut Canvas, body: Rect, x: u16, y: u16, message: &str, fg: Color) {
+    let w = MAX_W.min(body.width);
+    let x0 = x
+        .saturating_sub(1)
+        .min(body.right().saturating_sub(MIN_W.min(w) + 1))
+        .max(body.x);
+    let w = w.min(body.right() - x0 - 1);
+    if w < 6 {
+        return;
+    }
+    let lines: Vec<String> = message
+        .trim_end()
+        .lines()
+        .flat_map(|l| wrap(l, (w - 4) as usize))
+        .collect();
+    let n = lines.len() as u16;
+    let top = if y + 1 + n <= body.bottom() {
+        y + 1
+    } else {
+        y.saturating_sub(n).max(body.y)
+    };
+    for (i, line) in lines.iter().enumerate() {
+        let ly = top + i as u16;
+        if ly >= body.bottom() {
+            break;
         }
-        let first = p.message.lines().next().unwrap_or_default();
-        let text: String = if first.chars().count() > room {
-            first.chars().take(room - 1).chain(['…']).collect()
-        } else {
-            first.to_string()
-        };
-        c.put(x, y, &text, theme::fg(color(p.severity)).bg(BG));
+        c.fill(x0, ly, w, PANEL);
+        let lead = if i == 0 { "└ " } else { "  " };
+        c.put(
+            x0 + 1,
+            ly,
+            &format!("{lead}{line}"),
+            theme::fg(fg).bg(PANEL),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::buffer::Buffer;
+
+    use super::*;
+
+    fn rows(body: Rect, x: u16, y: u16, message: &str) -> Vec<String> {
+        let mut buf = Buffer::empty(body);
+        let mut c = Canvas::new(&mut buf, body);
+        draw_message(&mut c, body, x, y, message, theme::RED);
+        (body.y..body.bottom())
+            .map(|y| {
+                (body.x..body.right())
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_message_wraps_on_the_rows_under_its_problem() {
+        let body = Rect::new(0, 0, 50, 6);
+        let got = rows(
+            body,
+            10,
+            1,
+            "a value of type `u32` cannot be made by summing\nnot `Sum`",
+        );
+        assert_eq!(
+            got,
+            [
+                "",
+                "",
+                "          └ a value of type `u32` cannot be made",
+                "            by summing",
+                "            not `Sum`",
+                "",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_message_without_room_below_goes_above_and_left() {
+        let body = Rect::new(0, 0, 50, 4);
+        let got = rows(body, 45, 3, "type mismatch");
+        assert_eq!(got[2], "          └ type mismatch");
+        assert_eq!(got[3], "");
     }
 }

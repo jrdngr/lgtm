@@ -20,7 +20,7 @@ mod select;
 mod threads;
 mod tree;
 mod undo;
-mod wrap;
+pub(crate) mod wrap;
 
 use crate::tui::help::Group;
 use std::collections::{HashMap, HashSet};
