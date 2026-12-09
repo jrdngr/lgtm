@@ -62,6 +62,9 @@
     ["a[b]\ncd\ne", "x", "[ab\n]cd\ne"],
     ["a[b]\ncd\ne", "xx", "[ab\ncd\n]e"],
     ["ab\nc[d]", "x", "ab\n[cd]"],
+    ["a\n[\n]b\n", "x", "a\n[\n]b\n"],
+    ["a\n[\n]b\n", "xx", "a\n[\nb\n]"],
+    ["a\n[\n]b\n", "xd", "a\n[b]\n"],
     ["a[b]c", "%", "[abc]"]
   ],
   "select mode extends and ends after an edit": [

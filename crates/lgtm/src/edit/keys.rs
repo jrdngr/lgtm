@@ -119,6 +119,8 @@ pub struct Keys {
     pub search: Option<String>,
     /// Selections `Alt-o` grew from, for `Alt-i` to go back through.
     pub(super) grown: Vec<Sel>,
+    /// The selections `x` just made, so that a second `x` on an empty line takes the next.
+    lined: Vec<Sel>,
     /// Whether commands that change the text do nothing.
     read_only: bool,
     /// The count typed before a command, like the 3 in `3j`.
@@ -321,6 +323,9 @@ impl Keys {
         if self.read_only && (cmd.edits() || cmd.multi()) {
             return Action::None;
         }
+        if cmd != Cmd::SelectLine {
+            self.lined.clear();
+        }
         let half = (view.height / 2).max(1) as isize;
         let head = b.sel.head;
         match cmd {
@@ -341,8 +346,13 @@ impl Keys {
             Cmd::LineEnd => self.go(b, motion::line_max(b, b.line_of(head))),
             Cmd::LineText => self.go(b, motion::first_non_blank(b, b.line_of(head))),
             Cmd::SelectLine => {
-                let (from, to) = motion::line_select(b, b.sel.from(), b.sel.to());
-                b.sel = Sel::new(from, to);
+                let line = b.line_of(head);
+                let empty = b.line_start(line) == b.line_end(line);
+                if !(empty && b.sel.from() == b.sel.to() && !self.lined.contains(&b.sel)) {
+                    let (from, to) = motion::line_select(b, b.sel.from(), b.sel.to());
+                    b.sel = Sel::new(from, to);
+                }
+                self.lined.push(b.sel);
             }
             Cmd::ToggleSelect => {
                 self.mode = if self.select() {
