@@ -169,6 +169,7 @@ impl Editor {
                 extra.push(('e', "file tree"));
             }
             extra.push(('j', "revisions"));
+            extra.push(('O', "reveal in Finder"));
             return self.leader.menu(&self.modes, &extra);
         }
         let pending = self.keys.pending();

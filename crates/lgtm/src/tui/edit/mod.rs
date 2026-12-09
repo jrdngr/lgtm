@@ -17,6 +17,7 @@ mod peek;
 mod popup;
 mod problems;
 mod prompt;
+mod reveal;
 mod scroll;
 mod signature;
 mod split;
@@ -933,6 +934,7 @@ impl Editor {
                     match c {
                         'e' if self.in_sidebar && !self.open.is_empty() => self.leave_sidebar(),
                         'j' => return Outcome::Revisions,
+                        'O' => self.reveal(),
                         _ => {}
                     }
                     return Outcome::None;
@@ -1098,6 +1100,7 @@ impl Editor {
             Action::Pick(kind) => self.pick(kind),
             Action::CycleFile { forward } => self.cycle_file(forward),
             Action::Preview => self.toggle_preview(),
+            Action::Reveal => self.reveal(),
             Action::Code(code) => self.code(code),
             Action::Mode(_) | Action::SendToAgent | Action::Revisions => {}
             Action::Sidebar => {
@@ -1150,7 +1153,7 @@ impl Editor {
 mod tests {
     use super::*;
 
-    fn editor_on(text: &str) -> (tempfile::TempDir, Editor) {
+    pub(super) fn editor_on(text: &str) -> (tempfile::TempDir, Editor) {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), text).unwrap();
         let mut e = Editor::new(dir.path());
@@ -1271,7 +1274,7 @@ mod tests {
         assert_eq!(e.open[0].buf.text.to_string(), "xone\n");
     }
 
-    fn press(e: &mut Editor, keys: &str) {
+    pub(super) fn press(e: &mut Editor, keys: &str) {
         for key in crate::edit::spec::keys(keys) {
             e.key(key);
         }
@@ -1504,7 +1507,11 @@ mod tests {
         press(&mut e, "<space>");
         assert_eq!(
             e.pending_menu(),
-            [("j".to_string(), "revisions"), ("m".to_string(), "mode")]
+            [
+                ("j".to_string(), "revisions"),
+                ("O".to_string(), "reveal in Finder"),
+                ("m".to_string(), "mode")
+            ]
         );
         let out = press_last(&mut e, "mr");
         assert!(matches!(out, Outcome::Review(p, 0, _) if p.is_empty()));
@@ -1527,7 +1534,10 @@ mod tests {
         e.open("a.md", 1).unwrap();
         press(&mut e, "<space>p<space>");
         let keys: Vec<String> = e.pending_menu().into_iter().map(|(k, _)| k).collect();
-        assert_eq!(keys, ["f", "o", "/", "'", "e", "b", "m", "p", "j", "d"]);
+        assert_eq!(
+            keys,
+            ["f", "o", "/", "'", "e", "b", "m", "p", "j", "O", "d"]
+        );
         press(&mut e, "c");
         assert_eq!(e.current().unwrap().text.to_string(), "# Title\n");
         press(&mut e, "<space>p");

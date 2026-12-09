@@ -152,6 +152,8 @@ pub enum Cmd {
     Preview,
     /// Opens the revisions drawer.
     Revisions,
+    /// Shows the file in Finder.
+    Reveal,
     /// Comments the selection's lines out, or back in.
     ToggleComment,
     /// Asks the file's language server.
@@ -554,6 +556,7 @@ pub const BINDS: &[Bind] = &[
     b("space x", ToggleCheck, Both, "toggle checkbox"),
     b("space p", Preview, Both, "markdown preview"),
     b("space j", Revisions, Both, "revisions"),
+    b("space O", Reveal, Both, "reveal in Finder"),
     b("g d", Code(Code::Definition), Both, "definition"),
     b("g y", Code(Code::TypeDefinition), Both, "type definition"),
     b("g i", Code(Code::Implementation), Both, "implementation"),

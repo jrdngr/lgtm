@@ -47,6 +47,8 @@ pub enum Action {
     Preview,
     /// Open the revisions drawer.
     Revisions,
+    /// Show the file in Finder.
+    Reveal,
     /// Show the next open file, or the one before.
     CycleFile {
         forward: bool,
@@ -570,6 +572,7 @@ impl Keys {
             Cmd::Pick(pick) => return Action::Pick(pick),
             Cmd::Preview => return Action::Preview,
             Cmd::Revisions => return Action::Revisions,
+            Cmd::Reveal => return Action::Reveal,
             Cmd::Code(code) => return Action::Code(code),
             Cmd::CycleFile { forward } => return Action::CycleFile { forward },
             Cmd::Mode(mode) => return Action::Mode(mode),
