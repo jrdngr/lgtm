@@ -12,7 +12,29 @@ pub const MOVE: &[(&str, &str)] = &[
     ("g g  g e", "file start, end"),
     ("g h  g l", "line start, end"),
     ("g s", "first non-blank"),
-    ("C-o", "back"),
+];
+
+const JUMPS: &[(&str, &str)] = &[
+    ("C-o", "jump back"),
+    ("C-i tab", "jump forward"),
+    ("C-s", "save selection"),
+];
+
+const VIEW: &[(&str, &str)] = &[
+    ("C-f C-b", "page down, up"),
+    ("pgdn pgup", "page down, up"),
+    ("z z  z c", "center"),
+    ("z t  z b", "top, bottom"),
+    ("z m", "middle"),
+    ("z j  z k", "scroll down, up"),
+    ("z down  z up", "scroll down, up"),
+    ("z C-f  z C-b", "page down, up"),
+    ("z pgdn  z pgup", "page down, up"),
+    ("z C-d  z C-u", "half page down, up"),
+    ("z space  z bs", "half page down, up"),
+    ("z /", "search"),
+    ("z n  z N", "next, previous match"),
+    ("Z", "view, until Esc"),
 ];
 
 pub const SELECT: &[(&str, &str)] = &[
@@ -80,10 +102,10 @@ const CODE: &[(&str, &str)] = &[
 ];
 
 const FOLDS: &[(&str, &str)] = &[
-    ("z z", "toggle"),
-    ("z c  z o", "close, open"),
-    ("z M  z R", "close, open all"),
-    ("z m  z r", "close, open a level"),
+    ("space z z", "toggle"),
+    ("space z c  space z o", "close, open"),
+    ("space z M  space z R", "close, open all"),
+    ("space z m  space z r", "close, open a level"),
 ];
 
 const MORE: &[(&str, &str)] = &[
@@ -119,6 +141,8 @@ pub fn preview_groups() -> Vec<Group> {
 pub fn groups() -> Vec<Group> {
     vec![
         Group::new("Move", MOVE),
+        Group::new("Jumps", JUMPS),
+        Group::new("View", VIEW),
         Group::new("Select", SELECT),
         Group::new("Cursors", CURSORS),
         Group::new("Search", SEARCH),
@@ -133,7 +157,7 @@ pub fn groups() -> Vec<Group> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edit::keymap::BINDS;
+    use crate::edit::keymap::{self, BINDS};
 
     /// Each entry's keys, with two spaces between bindings of more than one key.
     fn bindings(keys: &str) -> Vec<String> {
@@ -164,8 +188,9 @@ mod tests {
             let n = shown.iter().filter(|s| *s == b.keys).count();
             assert_eq!(n, 1, "{} shows {n} times", b.keys);
         }
-        for s in shown.iter().filter(|s| *s != "C-o" && *s != "C-x") {
-            assert!(BINDS.iter().any(|b| b.keys == s), "{s} isn't bound");
+        for s in shown.iter().filter(|s| *s != "C-x") {
+            let bound = BINDS.iter().any(|b| b.keys == s) || keymap::is_sticky(s);
+            assert!(bound, "{s} isn't bound");
         }
     }
 }

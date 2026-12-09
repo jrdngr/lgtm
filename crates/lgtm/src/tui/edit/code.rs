@@ -10,7 +10,7 @@ use super::complete::Menu;
 use super::finder::{self, Finder};
 use super::{Editor, Open};
 use crate::edit::buffer::{Buffer, Sel};
-use crate::edit::keymap::Code;
+use crate::edit::keymap::{Align, Code};
 use crate::tui::flow::Piece;
 use crate::tui::spinner;
 use crate::tui::theme::{self, ACCENT, AMBER, MUTED, PANEL, RED};
@@ -240,6 +240,7 @@ impl Editor {
 
     /// Opens the file `name` with the cursor on `line` and char `col`, from 0.
     pub(super) fn jump(&mut self, name: &str, line: usize, col: usize) {
+        self.push_jump();
         if let Err(e) = self.open(name, 0) {
             self.notice = Some(format!("couldn't open {name}: {e}"));
             return;
@@ -251,6 +252,7 @@ impl Editor {
             b.extra.clear();
             b.sel = Sel::point(at);
             b.clamp();
+            o.place = Some(super::Place::Align(Align::Center));
         }
     }
 
@@ -299,6 +301,11 @@ impl Editor {
         };
         match to {
             Some(&to) => {
+                self.jumps.push(super::jumps::Jump {
+                    name: o.buf.name.clone(),
+                    sel: o.buf.sel,
+                    extra: o.buf.extra.clone(),
+                });
                 o.buf.extra.clear();
                 o.buf.sel = Sel::point(to);
                 o.buf.clamp();

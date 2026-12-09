@@ -11,16 +11,25 @@ pub fn line_max(b: &Buffer, line: usize) -> usize {
     if end > start { end - 1 } else { start }
 }
 
+/// The char before `at`, across line ends: a `\r\n` counts as one.
 pub fn left(b: &Buffer, at: usize) -> usize {
-    if at > b.line_start(b.line_of(at)) {
-        at - 1
+    let to = at.saturating_sub(1);
+    if to > 0 && b.char(to) == Some('\n') && b.char(to - 1) == Some('\r') {
+        to - 1
     } else {
-        at
+        to
     }
 }
 
+/// The char after `at`, onto its line's end and then into the next line, up to the text's
+/// last char.
 pub fn right(b: &Buffer, at: usize) -> usize {
-    (at + 1).min(line_max(b, b.line_of(at))).max(at)
+    let step = if b.char(at) == Some('\r') && b.char(at + 1) == Some('\n') {
+        2
+    } else {
+        1
+    };
+    (at + step).min(b.last_char()).max(at)
 }
 
 /// `by` lines down (up when negative) from `at`, at `column` or `at`'s own. Returns where
@@ -297,17 +306,16 @@ pub fn prev_word_start(b: &Buffer, at: usize, big: bool) -> (usize, usize) {
     (start, i)
 }
 
-/// `f` `t` `F` `T`: where `c` is on `at`'s line, forward or back, on it or next to it.
+/// `f` `t` `F` `T`: where `c` is after `at` or before it anywhere in the text, on it or next
+/// to it.
 pub fn find_char(b: &Buffer, at: usize, c: char, forward: bool, till: bool) -> Option<usize> {
-    let line = b.line_of(at);
-    let (start, end) = (b.line_start(line), b.line_end(line));
     if forward {
         let from = at + 1 + usize::from(till);
-        let i = (from..end).find(|&i| b.char(i) == Some(c))?;
+        let i = (from..b.len()).find(|&i| b.char(i) == Some(c))?;
         Some(if till { i - 1 } else { i })
     } else {
         let to = at.saturating_sub(usize::from(till));
-        let i = (start..to).rev().find(|&i| b.char(i) == Some(c))?;
+        let i = (0..to).rev().find(|&i| b.char(i) == Some(c))?;
         Some(if till { i + 1 } else { i })
     }
 }

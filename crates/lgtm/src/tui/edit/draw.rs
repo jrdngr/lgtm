@@ -13,7 +13,7 @@ use crate::edit::gutter::{self, Mark};
 use crate::edit::keymap::{self, Pick};
 use crate::edit::keys::Mode;
 use crate::edit::pairs;
-use crate::edit::wrap::{column, place, row_starts};
+use crate::edit::wrap::{place, row_starts};
 use crate::tui::flow::Piece;
 use crate::tui::keybar::Hint;
 use crate::tui::paint::Canvas;
@@ -145,7 +145,7 @@ impl Editor {
             Mode::Insert => vec![("Esc", "normal", false)],
             Mode::Normal | Mode::Select => vec![
                 ("space", "menu", false),
-                ("z", "fold", false),
+                ("z", "view", false),
                 ("i", "insert", false),
                 ("v", "select", self.keys.mode == Mode::Select),
                 ("/", "search", false),
@@ -176,13 +176,21 @@ impl Editor {
         if pending == "space m" {
             return lgtm_tui_kit::mode::menu(&self.modes);
         }
-        keymap::after(&pending, self.keys.mode == Mode::Select)
-            .into_iter()
-            .filter(|(k, _)| {
-                !self.previewing() || super::preview_has_key(&format!("{pending} {k}"))
-            })
-            .map(|(k, l)| (k.to_string(), l))
-            .collect()
+        let mut menu: Vec<(String, &'static str)> = vec![];
+        let keys = keymap::after(&pending, self.keys.mode == Mode::Select);
+        for (k, label) in keys.into_iter().filter(|(k, _)| {
+            !self.previewing() || super::preview_has_key(&format!("{pending} {k}"))
+        }) {
+            // Keys for the same thing share a line.
+            match menu.last_mut() {
+                Some((keys, l)) if *l == label && !label.is_empty() => {
+                    keys.push_str(", ");
+                    keys.push_str(k);
+                }
+                _ => menu.push((k.to_string(), label)),
+            }
+        }
+        menu
     }
 
     /// Draws the sidebar, when there's room, and returns what's left for the text.
@@ -261,7 +269,12 @@ impl Editor {
         let wrap = self.wrap;
         self.text_width = width;
         if !open.loose {
-            open.scroll(&visible, body.height as usize, width, wrap);
+            let area = super::scroll::Area {
+                height: body.height as usize,
+                width,
+                wrap,
+            };
+            open.view(&visible, area);
         }
         let first = visible.partition_point(|&l| l < open.top);
         let left = open.left;
@@ -362,48 +375,6 @@ impl Open {
         let text = self.buf.text.to_string();
         let colors = syntax::highlight_file(&self.buf.name, &text);
         self.colors = Some((self.buf.version, colors));
-    }
-
-    /// Scrolls so the cursor is in view, `height` rows of the `visible` lines by `width`
-    /// columns, lines wrapped with `wrap`.
-    fn scroll(&mut self, visible: &[usize], height: usize, width: usize, wrap: bool) {
-        let b = &self.buf;
-        let line = b.line_of(b.sel.head);
-        let at = visible.partition_point(|&l| l < line);
-        let mut top = visible.partition_point(|&l| l < self.top);
-        if wrap {
-            self.left = 0;
-            if at < top {
-                top = at;
-            }
-            // Rows from the top line down to the cursor's row.
-            let below = |top: usize| {
-                visible[top..at]
-                    .iter()
-                    .map(|&l| row_starts(b, l, width).len())
-                    .sum::<usize>()
-                    + place(&row_starts(b, line, width), column(b, b.sel.head)).0
-            };
-            while height > 0 && top < at && below(top) >= height {
-                top += 1;
-            }
-            self.top = visible.get(top).copied().unwrap_or(0);
-            return;
-        }
-        let top = if at < top {
-            at
-        } else if height > 0 && at >= top + height {
-            at + 1 - height
-        } else {
-            top
-        };
-        self.top = visible.get(top).copied().unwrap_or(0);
-        let col = column(b, b.sel.head);
-        if col < self.left {
-            self.left = col;
-        } else if width > 0 && col >= self.left + width {
-            self.left = col + 1 - width;
-        }
     }
 }
 

@@ -90,7 +90,9 @@ impl Editor {
                 match p.line {
                     Line::Command => return self.run_command(p.text.trim()),
                     Line::Search if !p.text.is_empty() => {
+                        self.push_jump();
                         if let Some(open) = self.open.get_mut(self.cur) {
+                            open.place = Some(super::Place::CenterIfHidden);
                             let action = self.keys.search_for(&mut open.buf, &p.text);
                             self.act(action);
                         }
@@ -221,6 +223,7 @@ impl Editor {
             }
             "" => {}
             n if n.parse::<usize>().is_ok() => {
+                self.push_jump();
                 if let Some(o) = self.open.get_mut(self.cur) {
                     super::go_line(&mut o.buf, n.parse().unwrap_or(1));
                 }
@@ -317,6 +320,7 @@ impl Editor {
 
     /// Opens `path`, from the current directory or whole.
     fn open_path(&mut self, path: &str) {
+        self.push_jump();
         let name = self.name_of(path);
         if let Err(e) = self.open(&name, 0) {
             self.notice = Some(format!("couldn't open {name}: {e}"));
@@ -357,7 +361,8 @@ impl Editor {
             self.notice = Some(format!("unsaved: {}", o.buf.name));
             return Outcome::None;
         }
-        self.open.remove(self.cur);
+        let closed = self.open.remove(self.cur);
+        self.jumps.remove(&closed.buf.name);
         self.cur = self
             .cur
             .saturating_sub(1)

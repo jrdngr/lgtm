@@ -6,7 +6,7 @@ use super::buffer::{Buffer, Sel};
 use super::comment;
 use super::fold::Fold;
 use super::indent;
-use super::keymap::{self, Cmd, Found, Pick};
+use super::keymap::{self, Align, Cmd, Found, Pick};
 use super::markdown;
 use super::motion;
 use super::objects;
@@ -73,6 +73,19 @@ pub enum Action {
     SelectMatches {
         split: bool,
     },
+    /// Scroll the view `rows` screen rows, down when positive. The cursor moved as far when
+    /// `moved`; else it moves only to stay in view.
+    Scroll {
+        rows: isize,
+        moved: bool,
+    },
+    /// Put the cursor's line or column at a place in the view.
+    Align(Align),
+    /// Go back or forward this many jumps in the jumplist.
+    JumpBack(usize),
+    JumpForward(usize),
+    /// Save the selection to the jumplist.
+    SaveJump,
 }
 
 /// The screen around the buffer: its size, for keys that move by it, and the closed folds,
@@ -125,8 +138,13 @@ pub struct Keys {
     read_only: bool,
     /// The count typed before a command, like the 3 in `3j`.
     count: Option<usize>,
-    /// How many times a command waiting for a char runs once it comes.
+    /// How many times a command waiting for a char runs once it comes, or the count a
+    /// command takes once.
     times: usize,
+    /// The sticky prefix the keys typed go after, like `Z`, until Esc.
+    sticky: Option<String>,
+    /// The last command run, until the screen takes it.
+    ran: Option<Cmd>,
 }
 
 impl Keys {
@@ -139,9 +157,18 @@ impl Keys {
         }
     }
 
-    /// The keys typed toward a binding, like `g` or `space`.
+    /// The keys typed toward a binding, like `g` or `space`, after a sticky prefix.
     pub fn pending(&self) -> String {
-        self.pending.join(" ")
+        let mut keys = self.pending.join(" ");
+        if let Some(sticky) = &self.sticky {
+            keys = format!("{sticky} {keys}").trim_end().to_string();
+        }
+        keys
+    }
+
+    /// Takes the last command run.
+    pub fn take_ran(&mut self) -> Option<Cmd> {
+        self.ran.take()
     }
 
     /// Drops the keys typed toward a binding.
@@ -152,7 +179,10 @@ impl Keys {
 
     /// Whether a key is still to come: part of a binding, or a command's char.
     pub fn waiting(&self) -> bool {
-        !self.pending.is_empty() || self.awaiting.is_some() || self.count.is_some()
+        !self.pending.is_empty()
+            || self.awaiting.is_some()
+            || self.count.is_some()
+            || self.sticky.is_some()
     }
 
     /// Takes a digit toward a count. A count can't start with 0.
@@ -197,10 +227,19 @@ impl Keys {
             self.count = None;
             return Action::None;
         };
+        if name == "esc" && self.pending.is_empty() {
+            self.sticky = None;
+        }
         self.pending.push(name);
         let seq = self.pending();
         match keymap::find(&seq, self.mode == Mode::Select) {
-            Found::Partial => Action::None,
+            Found::Partial => {
+                if keymap::is_sticky(&seq) {
+                    self.sticky = Some(seq);
+                    self.pending.clear();
+                }
+                Action::None
+            }
             Found::None => {
                 self.pending.clear();
                 self.count = None;
@@ -208,6 +247,7 @@ impl Keys {
             }
             Found::Run(cmd) => {
                 self.pending.clear();
+                self.ran = Some(cmd);
                 let version = b.version;
                 let count = self.count.take();
                 let action = if cmd.each() {
@@ -327,20 +367,36 @@ impl Keys {
             self.lined.clear();
         }
         let half = (view.height / 2).max(1) as isize;
+        let page = view.height.max(1) as isize;
         let head = b.sel.head;
         match cmd {
             Cmd::Left => self.go(b, motion::left(b, head)),
             Cmd::Right => self.go(b, motion::right(b, head)),
             Cmd::Down => self.vertical(b, 1, &view),
             Cmd::Up => self.vertical(b, -1, &view),
-            Cmd::HalfDown => self.vertical(b, half, &view),
-            Cmd::HalfUp => self.vertical(b, -half, &view),
+            Cmd::HalfDown | Cmd::HalfUp => {
+                let rows = if cmd == Cmd::HalfDown { half } else { -half };
+                self.vertical(b, rows, &view);
+                return Action::Scroll { rows, moved: true };
+            }
+            Cmd::PageDown | Cmd::PageUp => {
+                let rows = if cmd == Cmd::PageDown { page } else { -page };
+                return Action::Scroll { rows, moved: false };
+            }
+            Cmd::ScrollDown | Cmd::ScrollUp => {
+                let rows = self.times as isize;
+                let rows = if cmd == Cmd::ScrollDown { rows } else { -rows };
+                return Action::Scroll { rows, moved: false };
+            }
+            Cmd::Align(align) => return Action::Align(align),
+            Cmd::JumpBack => return Action::JumpBack(self.times),
+            Cmd::JumpForward => return Action::JumpForward(self.times),
+            Cmd::SaveSelection => return Action::SaveJump,
             Cmd::NextWord(big) => self.take(b, motion::next_word_start(b, head, big)),
             Cmd::WordEnd(big) => self.take(b, motion::next_word_end(b, head, big)),
             Cmd::PrevWord(big) => self.take(b, motion::prev_word_start(b, head, big)),
             Cmd::Find { forward, till } => self.awaiting = Some(Await::Find { forward, till }),
             Cmd::FileStart => self.go(b, 0),
-            Cmd::FileEnd if self.select() => self.go(b, motion::line_max(b, b.last_line())),
             Cmd::FileEnd => self.go(b, b.line_start(b.last_line())),
             Cmd::LineStart => self.go(b, b.line_start(b.line_of(head))),
             Cmd::LineEnd => self.go(b, motion::line_max(b, b.line_of(head))),

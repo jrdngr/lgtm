@@ -10,11 +10,14 @@ pub(crate) mod draw;
 mod finder;
 mod guides;
 pub mod help;
+mod jumps;
 mod labels;
 mod popup;
 mod problems;
+mod scroll;
 mod split;
 
+use scroll::Place;
 pub use split::FLAG as SPLIT_FLAG;
 
 use crate::tui::help::Group;
@@ -60,6 +63,8 @@ pub struct Open {
     /// The wheel scrolled the view away from the cursor, keeping the selection. The view
     /// follows the cursor again on the next key.
     loose: bool,
+    /// Where the next draw puts the cursor in the view.
+    place: Option<Place>,
     /// Highlight segments per line, and the buffer version they're for.
     colors: Option<(u64, Vec<Vec<Segment>>)>,
     folds: Folds,
@@ -88,6 +93,7 @@ impl Open {
             top: 0,
             left: 0,
             loose: false,
+            place: None,
             colors: None,
             folds: Folds::default(),
             base: None,
@@ -195,11 +201,13 @@ pub struct Editor {
     menu: Option<complete::Menu>,
     /// Code actions to pick from, under the cursor.
     actions: Option<actions::Actions>,
+    /// Where the cursor was before it jumped.
+    jumps: jumps::Jumps,
 }
 
 /// The `space` keys that work on the text, so the markdown preview leaves them out.
 const TEXT_ONLY: &[&str] = &[
-    "space a", "space c", "space x", "space k", "space w", "space i", "space .",
+    "space a", "space c", "space x", "space k", "space w", "space i", "space .", "space z",
 ];
 
 /// Whether the `space` keys `seq` do anything over the markdown preview.
@@ -241,6 +249,7 @@ impl Editor {
             hover: None,
             menu: None,
             actions: None,
+            jumps: jumps::Jumps::default(),
             notice: failed,
         }
     }
@@ -617,6 +626,7 @@ impl Editor {
         if n < 2 {
             return;
         }
+        self.push_jump();
         self.cur = if forward {
             (self.cur + 1) % n
         } else {
@@ -693,8 +703,11 @@ impl Editor {
             }
             finder::Outcome::Open(path, line) => {
                 self.finder = None;
-                if let Err(e) = self.open(&path, line) {
-                    self.notice = Some(format!("couldn't open {path}: {e}"));
+                self.push_jump();
+                match self.open(&path, line) {
+                    Ok(()) if line > 0 => self.place(Place::Align(keymap::Align::Center)),
+                    Ok(()) => {}
+                    Err(e) => self.notice = Some(format!("couldn't open {path}: {e}")),
                 }
             }
             finder::Outcome::Jump(path, line, col) => {
@@ -722,6 +735,23 @@ impl Editor {
 
     pub fn current(&self) -> Option<&Buffer> {
         self.open.get(self.cur).map(|o| &o.buf)
+    }
+
+    /// Has the next draw put the cursor at `place` in the view.
+    fn place(&mut self, place: Place) {
+        if let Some(o) = self.open.get_mut(self.cur) {
+            o.place = Some(place);
+        }
+    }
+
+    /// Whether `C-o` is the text's, to jump back: in normal or select mode, over the text.
+    pub fn takes_jumps(&self) -> bool {
+        !self.bare()
+            && self.prompt.is_none()
+            && self.finder.is_none()
+            && !self.previewing()
+            && self.resolver().is_none()
+            && self.keys.mode != Mode::Insert
     }
 
     /// The names of buffers with unsaved edits.
@@ -899,7 +929,22 @@ impl Editor {
             hidden: &hidden,
             wrap: self.wrap.then_some(self.text_width),
         };
+        let before = (open.buf.sel, open.buf.extra.clone());
         let action = self.keys.press(&mut open.buf, key, view);
+        match self.keys.take_ran() {
+            Some(cmd) if cmd.jumps() => {
+                let b = &open.buf;
+                self.jumps.push(jumps::Jump {
+                    name: b.name.clone(),
+                    sel: before.0,
+                    extra: before.1,
+                });
+            }
+            Some(keymap::Cmd::SearchNext | keymap::Cmd::SearchPrev) => {
+                open.place = Some(Place::CenterIfHidden);
+            }
+            _ => {}
+        }
         if action == Action::SendToAgent {
             let b = &open.buf;
             let (from, to) = (b.line_of(b.sel.from()), b.line_of(b.sel.to()));
@@ -1018,6 +1063,14 @@ impl Editor {
             Action::Split { right } => self.split(None, right),
             Action::Divider { right } => {
                 self.move_divider(if right { width::STEP } else { -width::STEP })
+            }
+            Action::Scroll { rows, moved } => self.scroll_by(rows, moved),
+            Action::Align(align) => self.place(Place::Align(align)),
+            Action::JumpBack(n) => self.jump_back(n),
+            Action::JumpForward(n) => self.jump_forward(n),
+            Action::SaveJump => {
+                self.push_jump();
+                self.notice = Some("selection saved".into());
             }
             Action::Fold(fold) => {
                 if let Some(open) = self.open.get_mut(self.cur) {
@@ -1243,10 +1296,11 @@ mod tests {
             mouse(&mut e, MouseEventKind::Drag(MouseButton::Left), 2);
             draw(&mut e);
         }
-        assert_eq!((head_line(&e), e.open[0].top), (4, 2));
+        // Each drag selects a line past the bottom row, and the view keeps a row under it.
+        assert_eq!((head_line(&e), e.open[0].top), (5, 4));
         assert_eq!(e.current().unwrap().sel.anchor, 1);
         mouse(&mut e, MouseEventKind::Drag(MouseButton::Left), 0);
-        assert_eq!(head_line(&e), 1);
+        assert_eq!(head_line(&e), 3);
     }
 
     #[test]

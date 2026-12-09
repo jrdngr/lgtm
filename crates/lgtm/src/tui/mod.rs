@@ -627,7 +627,12 @@ impl App {
         if self.screen == Screen::Issues {
             return self.issues_key(key);
         }
-        if key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        if key.code == KeyCode::Char('o')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !(self.screen == Screen::Editor
+                && !self.drawer.is_open()
+                && self.buffers.takes_jumps())
+        {
             self.back();
             return false;
         }

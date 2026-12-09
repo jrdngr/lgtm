@@ -1,9 +1,16 @@
 {
-  "h and l stay on the line": [
+  "h and l cross line ends": [
     ["a[b]c", "l", "ab[c]"],
-    ["ab[c]\nd", "l", "ab[c]\nd"],
-    ["a\n[b]", "h", "a\n[b]"],
-    ["ab[c]", "hh", "[a]bc"]
+    ["ab[c]\nd", "l", "abc[\n]d"],
+    ["ab[c]\nd", "ll", "abc\n[d]"],
+    ["a\n[b]", "h", "a[\n]b"],
+    ["a\n[b]", "hh", "[a]\nb"],
+    ["a[\r]\nb", "l", "a\r\n[b]"],
+    ["a\r\n[b]", "h", "a[\r]\nb"],
+    ["ab[c]", "hh", "[a]bc"],
+    ["ab[c]", "l", "ab[c]"],
+    ["[a]b", "h", "[a]b"],
+    ["[a]b\ncd", "v3l", "[ab\nc]d"]
   ],
   "j and k keep the column across a shorter line": [
     ["abc[d]\nx\nabcdef", "j", "abcd\n[x]\nabcdef"],
@@ -39,18 +46,22 @@
     ["let ar[g]v", "b", "let [<arg]v"],
     ["a.b [c]", "B", "[<a.b ]c"]
   ],
-  "find and till stop on or next to the char on the same line": [
+  "find and till stop on or next to the char anywhere in the text": [
     ["[a]bcabc", "fc", "[abc]abc"],
     ["[a]bcabc", "tc", "[ab]cabc"],
     ["abcab[c]", "Fa", "abc[<abc]"],
     ["abcab[c]", "Ta", "abca[<bc]"],
     ["[a]bc", "fz", "[a]bc"],
-    ["[a]b\nc", "fc", "[a]b\nc"]
+    ["[a]b\ncd", "fc", "[ab\nc]d"],
+    ["[a]b\ncd", "tc", "[ab\n]cd"],
+    ["ab\nc[d]", "Fa", "[<ab\ncd]"],
+    ["ab\nc[d]", "Tb", "ab[<\ncd]"],
+    ["[a]x\nx\nx", "2fx", "[ax\nx]\nx"]
   ],
   "goto keys go to file and line ends": [
     ["ab\n  c[d]", "gg", "[a]b\n  cd"],
     ["a[b]\ncd", "ge", "ab\n[c]d"],
-    ["a[b]\ncd\n", "vge", "a[b\ncd]\n"],
+    ["a[b]\ncd\n", "vge", "a[b\nc]d\n"],
     ["  a[b]c", "gh", "[ ] abc"],
     ["[a]bc\nd", "gl", "ab[c]\nd"],
     ["  ab[c]", "gs", "  [a]bc"],
@@ -129,6 +140,20 @@
     ["[a]-b-c-d", "3f-", "[a-b-c-]d"],
     ["[a]\nb\nc", "2x", "[a\nb\n]c"],
     ["[a]\nb\nc\nd", "12j", "a\nb\nc\n[d]"]
+  ],
+  "C-d and C-u move the cursor half a page, whatever the count": [
+    ["[0]\n1\n2\n3\n4\n5\n6\n7", "<C-d>", "0\n1\n2\n3\n4\n[5]\n6\n7"],
+    ["[0]\n1\n2\n3\n4\n5\n6\n7", "3<C-d>", "0\n1\n2\n3\n4\n[5]\n6\n7"],
+    ["0\n1\n2\n3\n4\n5\n6\n[7]", "<C-u>", "0\n1\n[2]\n3\n4\n5\n6\n7"],
+    ["[0]\n1\n2\n3\n4\n5\n6\n7", "z<space>", "0\n1\n2\n3\n4\n[5]\n6\n7"]
+  ],
+  "Z keeps the view keys until esc": [
+    ["[a]\nb", "zjj", "a\n[b]"],
+    ["[a]\nb", "Zjj", "[a]\nb"],
+    ["[a]\nb", "Zxj", "[a]\nb"],
+    ["[a]\nb", "Zj<esc>j", "a\n[b]"],
+    ["[f]oo foo foo", "*zn", "foo [f]oo foo"],
+    ["[f]oo foo foo", "*Znn", "foo foo [f]oo"]
   ],
   "a count before gg goes to that line": [
     ["[a]\nb\nc", "3gg", "a\nb\n[c]"],
