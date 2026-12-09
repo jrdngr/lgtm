@@ -9,8 +9,8 @@ license = "MIT"
 anyhow = "1"
 dirs = "6"
 ghostty-vt = "=0.8.0"
-gpui = { package = "gpui-pre", version = "=0.3.12" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
 libc = "0.2"
 unicode-segmentation = "1"
 portable-pty = "0.9"

@@ -2,8 +2,8 @@
 
 use gpui::{
     App, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, PaintQuad, Pixels, ShapedLine, Style, TextAlign,
-    TextRun, UnderlineStyle, Window, fill, point, px, relative, rgb, size,
+    InspectorElementId, LayoutId, PaintQuad, Pixels, ShapedLine, Style, TextAlign, TextRun,
+    UnderlineStyle, Window, fill, point, px, relative, rgb, size,
 };
 
 use super::TextInput;
@@ -17,14 +17,6 @@ pub struct Prepaint {
     line: ShapedLine,
     selection: Option<PaintQuad>,
     cursor: Option<PaintQuad>,
-}
-
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl Element for TextElement {

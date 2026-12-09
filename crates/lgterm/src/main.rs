@@ -67,10 +67,13 @@ fn main() {
             },
             |window, cx| cx.new(|cx| Workspace::new(cwd, window, cx)),
         );
-        if let Err(err) = opened {
-            eprintln!("lgterm: can't open a window: {err:#}");
-            cx.quit();
-        }
+        cx.spawn(async move |cx| {
+            if let Err(err) = opened.await {
+                eprintln!("lgterm: can't open a window: {err:#}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.activate(true);
     });
