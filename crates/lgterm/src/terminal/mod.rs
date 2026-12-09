@@ -112,6 +112,9 @@ pub struct TermView {
     autoscrolling: bool,
     /// The button held down over the terminal, and whether its press went to the program.
     pressed: Option<(MouseButton, bool)>,
+    /// A Shift-click over a program that reads the mouse, with its keys: sent to the program
+    /// on release if it didn't drag a selection.
+    shift_click: Option<gpui::Modifiers>,
     find: Option<find::Find>,
     /// The user typed a prompt and hasn't sent or dropped it yet.
     draft: bool,
@@ -193,6 +196,7 @@ impl TermView {
                 autoscroll: None,
                 autoscrolling: false,
                 pressed: None,
+                shift_click: None,
                 find: None,
                 draft: false,
                 unsent: false,

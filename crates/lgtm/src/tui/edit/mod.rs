@@ -211,6 +211,13 @@ pub struct Editor {
     signature: Option<signature::SigHelp>,
 }
 
+/// Whether a click with `mods` stretches the selection: Shift, or Alt where the terminal keeps
+/// Shift-clicks for its own selection.
+fn extends(mods: ratatui::crossterm::event::KeyModifiers) -> bool {
+    use ratatui::crossterm::event::KeyModifiers;
+    mods.intersects(KeyModifiers::ALT | KeyModifiers::SHIFT)
+}
+
 /// The `space` keys that work on the text, so the markdown preview leaves them out.
 const TEXT_ONLY: &[&str] = &[
     "space a", "space c", "space x", "space k", "space w", "space i", "space .", "space z",
@@ -444,9 +451,9 @@ impl Editor {
     /// A click in the sidebar opens a file or a folder, and the wheel scrolls it. Over the
     /// text the wheel scrolls the view three lines a notch, the cursor moving only to stay in
     /// its margin, unless there's a selection to keep. A click or a drag moves the cursor or
-    /// selects, and an Alt-click stretches the selection.
+    /// selects, and a Shift- or Alt-click stretches the selection.
     pub fn mouse(&mut self, ev: ratatui::crossterm::event::MouseEvent) {
-        use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
+        use ratatui::crossterm::event::{MouseButton, MouseEventKind};
         if self.finder.is_some() {
             return;
         }
@@ -467,7 +474,7 @@ impl Editor {
                 {
                     open_link(url);
                 }
-                kind => p.mouse(kind, ev.column, ev.row),
+                kind => p.mouse(kind, ev.column, ev.row, extends(ev.modifiers)),
             }
             return;
         }
@@ -476,7 +483,7 @@ impl Editor {
                 MouseEventKind::ScrollDown => 3,
                 MouseEventKind::ScrollUp => -3,
                 kind => {
-                    let extend = ev.modifiers.contains(KeyModifiers::ALT);
+                    let extend = extends(ev.modifiers);
                     return self.text_mouse(kind, ev.column, ev.row, extend);
                 }
             };

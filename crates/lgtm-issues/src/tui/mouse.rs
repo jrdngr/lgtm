@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use super::list::Row;
 use super::{Issues, Screen};
@@ -14,7 +14,10 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 impl Issues {
     pub fn mouse(&mut self, ev: MouseEvent) {
         if let Screen::View(v) = &mut self.screen {
-            return v.mouse(ev.kind, ev.column, ev.row);
+            let extend = ev
+                .modifiers
+                .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT);
+            return v.mouse(ev.kind, ev.column, ev.row, extend);
         }
         match ev.kind {
             MouseEventKind::ScrollDown => self.scroll(3),

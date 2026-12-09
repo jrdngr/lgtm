@@ -1,5 +1,6 @@
-//! Selecting rendered text with the mouse: a drag selects from where it started. A click
-//! without a drag clears it.
+//! Selecting rendered text with the mouse: a drag selects from where it started, scrolling at
+//! the top and bottom rows, and an extending click stretches the selection. A click without a
+//! drag clears it.
 
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 
@@ -9,16 +10,33 @@ use super::Preview;
 pub type Pos = (usize, usize);
 
 impl Preview {
-    /// Scrolls with the wheel and selects with a drag.
-    pub fn mouse(&mut self, kind: MouseEventKind, x: u16, y: u16) {
+    /// Scrolls with the wheel and selects with a drag. With `extend`, a click stretches the
+    /// selection to it.
+    pub fn mouse(&mut self, kind: MouseEventKind, x: u16, y: u16, extend: bool) {
         match kind {
             MouseEventKind::ScrollDown => self.scroll(3),
             MouseEventKind::ScrollUp => self.scroll(-3),
             MouseEventKind::Down(MouseButton::Left) => {
-                self.sel = self.pos(x, y).map(|p| (p, p));
+                let at = self.pos(x, y);
+                self.sel = match (extend, self.sel, at) {
+                    (true, Some((from, _)), Some(to)) => Some((from, to)),
+                    _ => at.map(|p| (p, p)),
+                };
             }
             MouseEventKind::Drag(MouseButton::Left) => {
-                if let (Some((from, _)), Some(to)) = (self.sel, self.pos(x, y)) {
+                let Some((from, _)) = self.sel else { return };
+                let (area, _) = self.drawn;
+                if area.is_empty() {
+                    return;
+                }
+                if y <= area.y {
+                    self.scroll(-1);
+                } else if y >= area.bottom() - 1 {
+                    self.scroll(1);
+                }
+                let x = x.clamp(area.x, area.right() - 1);
+                let y = y.clamp(area.y, area.bottom() - 1);
+                if let Some(to) = self.pos(x, y) {
                     self.sel = Some((from, to));
                 }
             }

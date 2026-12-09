@@ -149,15 +149,53 @@ fn a_drag_selects_rendered_text_across_lines_and_a_click_clears_it() {
     let mut p = Preview::new(0);
     p.draw(&mut Canvas::new(&mut screen, area), area, md, 1);
     // Two columns of margin: column 8 is the "l" of "line"; row 2 is the second paragraph.
-    p.mouse(MouseEventKind::Down(MouseButton::Left), 8, 0);
-    p.mouse(MouseEventKind::Drag(MouseButton::Left), 7, 2);
-    p.mouse(MouseEventKind::Up(MouseButton::Left), 7, 2);
+    p.mouse(MouseEventKind::Down(MouseButton::Left), 8, 0, false);
+    p.mouse(MouseEventKind::Drag(MouseButton::Left), 7, 2, false);
+    p.mouse(MouseEventKind::Up(MouseButton::Left), 7, 2, false);
     assert_eq!(p.selection(), "line here\n\nsecond");
     p.draw(&mut Canvas::new(&mut screen, area), area, md, 1);
     assert_eq!(screen[(8, 0)].bg, SEL);
     assert_eq!(screen[(7, 0)].bg, BG);
 
-    p.mouse(MouseEventKind::Down(MouseButton::Left), 3, 0);
-    p.mouse(MouseEventKind::Up(MouseButton::Left), 3, 0);
+    p.mouse(MouseEventKind::Down(MouseButton::Left), 3, 0, false);
+    p.mouse(MouseEventKind::Up(MouseButton::Left), 3, 0, false);
     assert_eq!(p.selection(), "");
+}
+
+#[test]
+fn an_extending_click_after_a_scroll_stretches_the_selection() {
+    use ratatui::buffer::Buffer;
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let md: String = (0..20).map(|i| format!("para {i}\n\n")).collect();
+    let area = Rect::new(0, 0, 40, 4);
+    let mut screen = Buffer::empty(area);
+    let mut p = Preview::new(0);
+    p.draw(&mut Canvas::new(&mut screen, area), area, &md, 1);
+    p.mouse(MouseEventKind::Down(MouseButton::Left), 2, 0, false);
+    p.mouse(MouseEventKind::Drag(MouseButton::Left), 7, 0, false);
+    p.mouse(MouseEventKind::Up(MouseButton::Left), 7, 0, false);
+    p.scroll(6);
+    p.mouse(MouseEventKind::Down(MouseButton::Left), 7, 2, true);
+    p.mouse(MouseEventKind::Up(MouseButton::Left), 7, 2, true);
+    assert_eq!(
+        p.selection(),
+        "para 0\n\npara 1\n\npara 2\n\npara 3\n\npara 4"
+    );
+}
+
+#[test]
+fn a_drag_on_the_top_row_scrolls_up_and_keeps_selecting() {
+    use ratatui::buffer::Buffer;
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let md: String = (0..20).map(|i| format!("para {i}\n\n")).collect();
+    let area = Rect::new(0, 2, 40, 4);
+    let mut screen = Buffer::empty(Rect::new(0, 0, 40, 6));
+    // Opens with source line 4, "para 2", at the top.
+    let mut p = Preview::new(4);
+    p.draw(&mut Canvas::new(&mut screen, area), area, &md, 1);
+    p.mouse(MouseEventKind::Down(MouseButton::Left), 7, 4, false);
+    p.mouse(MouseEventKind::Drag(MouseButton::Left), 2, 2, false);
+    p.mouse(MouseEventKind::Drag(MouseButton::Left), 2, 0, false);
+    assert_eq!(p.top, 2);
+    assert_eq!(p.selection(), "para 1\n\npara 2\n\npara 3");
 }

@@ -39,8 +39,8 @@ impl View {
         }
     }
 
-    pub fn mouse(&mut self, kind: MouseEventKind, x: u16, y: u16) {
-        self.preview.mouse(kind, x, y);
+    pub fn mouse(&mut self, kind: MouseEventKind, x: u16, y: u16, extend: bool) {
+        self.preview.mouse(kind, x, y, extend);
     }
 
     pub fn selection(&self) -> Option<String> {

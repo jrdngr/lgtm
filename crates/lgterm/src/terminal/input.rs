@@ -4,8 +4,10 @@ use ghostty_vt::key::{self, Action};
 use ghostty_vt::mouse::{self, EncoderSize};
 use ghostty_vt::paste;
 use ghostty_vt::screen::Screen;
-use ghostty_vt::selection::{FormatOptions, SelectLineOptions, SelectWordOptions, Selection};
-use ghostty_vt::terminal::{Mode, Point as VtPoint, PointCoordinate, ScrollViewport};
+use ghostty_vt::selection::{
+    FormatOptions, Order, SelectLineOptions, SelectWordOptions, Selection,
+};
+use ghostty_vt::terminal::{Mode, Point as VtPoint, PointCoordinate, PointSpace, ScrollViewport};
 use ghostty_vt::{Terminal, fmt};
 use gpui::{
     Context, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -223,6 +225,16 @@ impl TermView {
         let at = self.screen_point(cell);
         self.pressed = Some((ev.button, false));
         self.mouse_down = true;
+        let shift = ev.modifiers.shift && ev.click_count == 1;
+        if shift && let Some(anchor) = self.selection_anchor(at) {
+            self.drag_from = Some(anchor);
+            self.press_at = None;
+            self.select_to(at, ev.modifiers.alt);
+            cx.notify();
+            return;
+        }
+        let tracking = self.vt.is_mouse_tracking().unwrap_or(false);
+        self.shift_click = (shift && tracking).then_some(ev.modifiers);
         self.drag_from = Some(at);
         self.press_at = Some(ev.position);
         let point = VtPoint::Screen(PointCoordinate { x: at.0, y: at.1 });
@@ -277,6 +289,23 @@ impl TermView {
         cx.notify();
     }
 
+    /// The end of the selection a Shift-click at `at` stretches it from: the start, or the end
+    /// for a click before the start.
+    fn selection_anchor(&self, at: (u16, u32)) -> Option<(u16, u32)> {
+        let vt = &self.vt;
+        let sel = vt.selection().ok()??.to_ordered(vt, Order::Forward).ok()?;
+        let point = |r| {
+            let p = vt.point_from_grid_ref(&r, PointSpace::Screen).ok()??;
+            Some((p.x, p.y))
+        };
+        let (start, end) = (point(sel.start())?, point(sel.end())?);
+        Some(if (at.1, at.0) < (start.1, start.0) {
+            end
+        } else {
+            start
+        })
+    }
+
     /// Stretches the drag's selection to `to`, a screen point.
     pub(super) fn select_to(&mut self, to: (u16, u32), rect: bool) {
         let Some(from) = self.drag_from else { return };
@@ -289,6 +318,16 @@ impl TermView {
 
     pub(super) fn mouse_up(&mut self, ev: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pressed = None;
+        if let Some(mods) = self.shift_click.take()
+            && self.press_at.is_some()
+        {
+            self.mouse_down = false;
+            let button = mouse_button(ev.button);
+            self.send_mouse(mouse::Action::Press, button, ev.position, &mods);
+            self.send_mouse(mouse::Action::Release, button, ev.position, &mods);
+            cx.notify();
+            return;
+        }
         if self.reports_mouse(&ev.modifiers) {
             self.send_mouse(
                 mouse::Action::Release,
@@ -317,6 +356,7 @@ impl TermView {
         }
         self.pressed = None;
         self.mouse_down = false;
+        self.shift_click = None;
         if reported && let Some((origin, cell)) = self.grid {
             let clamp = |at: Pixels, n: u16, size: Pixels| {
                 px(at.as_f32().clamp(0., size.as_f32() * (n as f32 - 0.5)))
