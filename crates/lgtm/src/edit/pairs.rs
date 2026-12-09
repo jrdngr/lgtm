@@ -1,7 +1,7 @@
 //! Brackets and quotes typed in pairs, and closers that line up with their opener.
 
 use super::buffer::Buffer;
-use super::ops::pair;
+use super::surround::pair;
 
 /// What typing a char does beyond putting it in.
 #[derive(Debug, PartialEq, Eq)]

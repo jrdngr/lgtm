@@ -11,6 +11,7 @@ use super::finder::{self, Finder};
 use super::{Editor, Open};
 use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::keymap::{Align, Code};
+use crate::edit::keys::Mode;
 use crate::tui::flow::Piece;
 use crate::tui::spinner;
 use crate::tui::theme::{self, ACCENT, AMBER, MUTED, PANEL, RED};
@@ -184,6 +185,10 @@ impl Editor {
         };
         match code {
             Code::Problem { forward } => return self.next_problem(forward),
+            Code::EdgeProblem { last } => {
+                let edge = |s: &[usize], _| if last { s.last() } else { s.first() }.copied();
+                return self.go_problem(edge);
+            }
             Code::Problems => return self.list_problems(),
             _ => {}
         }
@@ -205,7 +210,7 @@ impl Editor {
             Code::Implementation => self.servers.goto = lsp.goto(at, Goto::Implementation),
             Code::References => self.servers.goto = lsp.goto(at, Goto::References),
             Code::Actions => self.ask_actions(),
-            Code::Problem { .. } | Code::Problems => {}
+            Code::Problem { .. } | Code::EdgeProblem { .. } | Code::Problems => {}
         }
     }
 
@@ -280,9 +285,9 @@ impl Editor {
         Some(ropey::Rope::from_str(&text))
     }
 
-    /// Moves the cursor to the start of the next problem after it, or the one before,
-    /// wrapping around.
-    fn next_problem(&mut self, forward: bool) {
+    /// Moves the cursor to the start of the problem `pick` picks from the problems' starts,
+    /// first in the text first, and the cursor. Select mode extends to it.
+    fn go_problem(&mut self, pick: impl Fn(&[usize], usize) -> Option<usize>) {
         let Some(o) = self.open.get_mut(self.cur) else {
             return;
         };
@@ -293,25 +298,35 @@ impl Editor {
             .collect();
         starts.sort_unstable();
         starts.dedup();
-        let head = o.buf.sel.head;
-        let to = if forward {
-            starts.iter().find(|&&s| s > head).or(starts.first())
-        } else {
-            starts.iter().rev().find(|&&s| s < head).or(starts.last())
-        };
-        match to {
-            Some(&to) => {
+        match pick(&starts, o.buf.sel.head) {
+            Some(to) => {
                 self.jumps.push(super::jumps::Jump {
                     name: o.buf.name.clone(),
                     sel: o.buf.sel,
                     extra: o.buf.extra.clone(),
                 });
                 o.buf.extra.clear();
-                o.buf.sel = Sel::point(to);
+                o.buf.sel = match self.keys.mode {
+                    Mode::Select => Sel::new(o.buf.sel.anchor, to),
+                    _ => Sel::point(to),
+                };
                 o.buf.clamp();
             }
             None => self.notice = Some("no problems".into()),
         }
+    }
+
+    /// Moves the cursor to the start of the next problem after it, or the one before,
+    /// wrapping around.
+    fn next_problem(&mut self, forward: bool) {
+        self.go_problem(|starts, head| {
+            let to = if forward {
+                starts.iter().find(|&&s| s > head).or(starts.first())
+            } else {
+                starts.iter().rev().find(|&&s| s < head).or(starts.last())
+            };
+            to.copied()
+        });
     }
 
     /// Lists the problems in the open files, worst first.

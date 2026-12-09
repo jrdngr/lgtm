@@ -35,6 +35,26 @@ pub fn marks(base: &str, text: &str) -> Vec<Option<Mark>> {
     out
 }
 
+/// The lines of `text` each run of changes since `base` covers, from the first to past the
+/// last. Lines deleted with nothing in their place cover none, at the line after them.
+pub fn hunks(base: &str, text: &str) -> Vec<(usize, usize)> {
+    let old: Vec<&str> = base.lines().collect();
+    let new: Vec<&str> = text.lines().collect();
+    capture_diff_slices(Algorithm::Myers, &old, &new)
+        .into_iter()
+        .filter_map(|op| match op {
+            DiffOp::Equal { .. } => None,
+            DiffOp::Insert {
+                new_index, new_len, ..
+            }
+            | DiffOp::Replace {
+                new_index, new_len, ..
+            } => Some((new_index, new_index + new_len)),
+            DiffOp::Delete { new_index, .. } => Some((new_index, new_index)),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,6 +80,13 @@ mod tests {
         // A line gone from the end marks the last line.
         assert_eq!(marks("a\nb\n", "a\n"), [Some(Deleted)]);
         assert_eq!(marks("a\nb\nc\n", "a\nc\n"), [None, Some(Deleted)]);
+    }
+
+    #[test]
+    fn hunks_are_runs_of_changed_lines_and_deletions_are_empty() {
+        let base = "a\nb\nc\nd\ne\n";
+        let text = "a\nB\nc\nnew\nnew\nd\n";
+        assert_eq!(hunks(base, text), [(1, 2), (3, 5), (6, 6)]);
     }
 
     #[test]

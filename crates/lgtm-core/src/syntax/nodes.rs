@@ -1,5 +1,5 @@
-//! Syntax nodes for the editors: growing or shrinking a selection to a node, the function
-//! around it, and the lines a fold can hide. Ranges are bytes, the end past the last.
+//! Syntax nodes for the editors: growing or shrinking a selection to a node, and the lines
+//! a fold can hide. Ranges are bytes, the end past the last.
 
 use std::collections::BTreeMap;
 
@@ -34,40 +34,6 @@ pub fn shrink(path: &str, text: &str, start: usize, end: usize) -> Option<(usize
         .named_children(&mut cursor)
         .find(|c| c.end_byte() - c.start_byte() < end - start)?;
     Some((child.start_byte(), child.end_byte()))
-}
-
-fn is_function(kind: &str) -> bool {
-    (kind.contains("function") || kind.contains("method"))
-        && !kind.contains("call")
-        && !kind.ends_with("_type")
-        && !kind.ends_with("signature")
-}
-
-/// The function `start..end` is in: all of it, or inside its body's braces.
-pub fn function(
-    path: &str,
-    text: &str,
-    start: usize,
-    end: usize,
-    around: bool,
-) -> Option<(usize, usize)> {
-    let parsed = parse(path, text)?;
-    let mut node = parsed.root().descendant_for_byte_range(start, end)?;
-    while !is_function(node.kind()) {
-        node = node.parent()?;
-    }
-    if around {
-        return Some((node.start_byte(), node.end_byte()));
-    }
-    let body = node.child_by_field_name("body")?;
-    let (s, e) = (body.start_byte(), body.end_byte());
-    let bytes = text.as_bytes();
-    let braced = bytes.get(s) == Some(&b'{') && e > 0 && bytes.get(e - 1) == Some(&b'}');
-    Some(if braced && e > s + 2 {
-        (s + 1, e - 1)
-    } else {
-        (s, e)
-    })
 }
 
 /// Foldable spans by start line, the longest for each: named nodes over two lines or more,

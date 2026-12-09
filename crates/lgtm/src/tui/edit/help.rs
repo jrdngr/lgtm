@@ -12,6 +12,7 @@ pub const MOVE: &[(&str, &str)] = &[
     ("g g  g e", "file start, end"),
     ("g h  g l", "line start, end"),
     ("g s", "first non-blank"),
+    ("m m", "matching bracket"),
 ];
 
 const JUMPS: &[(&str, &str)] = &[
@@ -46,6 +47,18 @@ pub const SELECT: &[(&str, &str)] = &[
     ("A-o A-i", "grow, shrink syntax node"),
 ];
 
+const JUMP: &[(&str, &str)] = &[
+    ("] f  [ f", "next, previous function"),
+    ("] t  [ t", "next, previous type"),
+    ("] a  [ a", "next, previous argument"),
+    ("] c  [ c", "next, previous comment"),
+    ("] T  [ T", "next, previous test"),
+    ("] e  [ e", "next, previous entry"),
+    ("] p  [ p", "next, previous paragraph"),
+    ("] g  [ g", "next, previous change"),
+    ("] G  [ G", "last, first change"),
+];
+
 const CURSORS: &[(&str, &str)] = &[
     ("C A-C", "cursor below, above"),
     ("s S", "select, split on matches"),
@@ -70,6 +83,7 @@ const EDIT: &[(&str, &str)] = &[
     ("r", "replace with a char"),
     ("> <", "indent, outdent"),
     ("J", "join lines"),
+    ("] space  [ space", "blank line below, above"),
     ("~", "toggle case"),
     (".", "repeat last insert"),
     ("u U", "undo, redo"),
@@ -99,6 +113,7 @@ const CODE: &[(&str, &str)] = &[
     ("space d", "problems"),
     ("space .", "code actions"),
     ("] d  [ d", "next, previous problem"),
+    ("] D  [ D", "last, first problem"),
     ("C-x", "complete, in insert mode"),
 ];
 
@@ -145,6 +160,7 @@ pub fn groups() -> Vec<Group> {
         Group::new("Jumps", JUMPS),
         Group::new("View", VIEW),
         Group::new("Select", SELECT),
+        Group::new("Jump", JUMP),
         Group::new("Cursors", CURSORS),
         Group::new("Search", SEARCH),
         Group::new("Edit", EDIT),

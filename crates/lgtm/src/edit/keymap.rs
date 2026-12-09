@@ -87,6 +87,21 @@ pub enum Cmd {
     Grow,
     Shrink,
     Fold(Fold),
+    /// `mm`: to the matching bracket.
+    MatchBracket,
+    /// `]` and `[` with a target: the next or previous one.
+    Goto {
+        to: Target,
+        forward: bool,
+    },
+    /// `]G` and `[G`: the last change or the first.
+    EdgeChange {
+        last: bool,
+    },
+    /// `] space` and `[ space`: a blank line below the selection, or above.
+    BlankLine {
+        below: bool,
+    },
     /// `ms`, `md`, `mr`, with the chars that follow.
     SurroundAdd,
     SurroundDelete,
@@ -184,6 +199,7 @@ impl Cmd {
                 | ToggleCheck
                 | ToggleComment
                 | RepeatInsert
+                | BlankLine { .. }
         )
     }
 
@@ -209,6 +225,7 @@ impl Cmd {
                 | SearchPrev
                 | CopyLine { .. }
                 | Rotate { .. }
+                | BlankLine { .. }
         )
     }
 
@@ -262,13 +279,19 @@ impl Cmd {
                 | Grow
                 | Shrink
                 | ToggleComment
+                | MatchBracket
+                | Goto { .. }
+                | BlankLine { .. }
         )
     }
 
     /// Whether it works on whole lines, so a selection on lines another already took is
     /// skipped.
     pub fn by_line(self) -> bool {
-        matches!(self, Indent | Outdent | Join | ToggleComment)
+        matches!(
+            self,
+            Indent | Outdent | Join | ToggleComment | BlankLine { .. }
+        )
     }
 }
 
@@ -284,10 +307,28 @@ pub enum Code {
     Problem {
         forward: bool,
     },
+    /// The last problem, or the first.
+    EdgeProblem {
+        last: bool,
+    },
     /// Every problem the servers found.
     Problems,
     /// The fixes and refactors at the cursor.
     Actions,
+}
+
+/// What `]` and `[` go to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// A run of lines changed since `@-`.
+    Change,
+    Function,
+    Type,
+    Argument,
+    Comment,
+    Test,
+    Paragraph,
+    Entry,
 }
 
 /// The lists `space` opens to pick from.
@@ -323,6 +364,10 @@ const fn b(keys: &'static str, cmd: Cmd, modes: In, label: &'static str) -> Bind
         modes,
         label,
     }
+}
+
+const fn go(to: Target, forward: bool) -> Cmd {
+    Goto { to, forward }
 }
 
 use Cmd::*;
@@ -436,6 +481,7 @@ pub const BINDS: &[Bind] = &[
     b("m a", Object(true), Both, "around an object"),
     b("A-o", Grow, Both, "grow to the syntax node"),
     b("A-i", Shrink, Both, "shrink to a syntax node"),
+    b("m m", MatchBracket, Both, "matching bracket"),
     b("m s", SurroundAdd, Both, "add surround"),
     b("m d", SurroundDelete, Both, "delete surround"),
     b("m r", SurroundReplace, Both, "replace surround"),
@@ -505,6 +551,63 @@ pub const BINDS: &[Bind] = &[
         Code(Code::Problem { forward: false }),
         Both,
         "previous problem",
+    ),
+    b(
+        "] D",
+        Code(Code::EdgeProblem { last: true }),
+        Both,
+        "last problem",
+    ),
+    b(
+        "[ D",
+        Code(Code::EdgeProblem { last: false }),
+        Both,
+        "first problem",
+    ),
+    b("] g", go(Target::Change, true), Both, "next change"),
+    b("[ g", go(Target::Change, false), Both, "previous change"),
+    b("] G", EdgeChange { last: true }, Both, "last change"),
+    b("[ G", EdgeChange { last: false }, Both, "first change"),
+    b("] f", go(Target::Function, true), Both, "next function"),
+    b(
+        "[ f",
+        go(Target::Function, false),
+        Both,
+        "previous function",
+    ),
+    b("] t", go(Target::Type, true), Both, "next type"),
+    b("[ t", go(Target::Type, false), Both, "previous type"),
+    b("] a", go(Target::Argument, true), Both, "next argument"),
+    b(
+        "[ a",
+        go(Target::Argument, false),
+        Both,
+        "previous argument",
+    ),
+    b("] c", go(Target::Comment, true), Both, "next comment"),
+    b("[ c", go(Target::Comment, false), Both, "previous comment"),
+    b("] T", go(Target::Test, true), Both, "next test"),
+    b("[ T", go(Target::Test, false), Both, "previous test"),
+    b("] p", go(Target::Paragraph, true), Both, "next paragraph"),
+    b(
+        "[ p",
+        go(Target::Paragraph, false),
+        Both,
+        "previous paragraph",
+    ),
+    b("] e", go(Target::Entry, true), Both, "next entry"),
+    b("[ e", go(Target::Entry, false), Both, "previous entry"),
+    b(
+        "] space",
+        BlankLine { below: true },
+        Both,
+        "blank line below",
+    ),
+    b(
+        "[ space",
+        BlankLine { below: false },
+        Both,
+        "blank line above",
     ),
     b("S-tab", Smart, Both, "markdown table cell, footnote"),
     b("C-w v", Split { right: true }, Both, "split to the right"),

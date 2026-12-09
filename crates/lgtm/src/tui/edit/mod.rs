@@ -68,9 +68,6 @@ pub struct Open {
     /// Highlight segments per line, and the buffer version they're for.
     colors: Option<(u64, Vec<Vec<Segment>>)>,
     folds: Folds,
-    /// The file at `@-`, for the diff gutter: `None` until it's read. A file not there is
-    /// empty.
-    base: Option<String>,
     /// Whether the base was asked for.
     base_asked: bool,
     /// The gutter's marks, and the buffer version they're for.
@@ -96,7 +93,6 @@ impl Open {
             place: None,
             colors: None,
             folds: Folds::default(),
-            base: None,
             base_asked: false,
             marks: None,
             conflict: false,
@@ -299,10 +295,10 @@ impl Editor {
 
     pub fn set_base(&mut self, name: &str, text: String) {
         if let Some(o) = self.open.iter_mut().find(|o| o.buf.name == name) {
-            if o.base.as_deref() != Some(text.as_str()) {
+            if o.buf.base.as_deref() != Some(text.as_str()) {
                 o.marks = None;
             }
-            o.base = Some(text);
+            o.buf.base = Some(text);
         }
     }
 

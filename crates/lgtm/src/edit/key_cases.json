@@ -227,5 +227,66 @@
     ["a[b]c", "aX<bs><bs><esc>", "a[c]"],
     ["a[b]c", "aX<bs><bs>Y<esc>", "aY[c]"],
     ["[ab]c", "i<del><del>Y<esc>", "Y[c]"]
+  ],
+  "pairs under the cursor are the ones mi ma md and mr use": [
+    ["f[(]a, b)", "mi(", "f([a, b])"],
+    ["(f[(]a))", "ma(", "(f[(a)])"],
+    ["(f(a[)])", "ma(", "(f[(a)])"],
+    ["x[(]a)", "md(", "x[a]"],
+    ["x[(]a)", "mr([", "x[[]a]"],
+    ["s = [\"]ab\" + \"c\"", "mi\"", "s = \"[ab]\" + \"c\""],
+    ["s = \"ab[\"] + \"c\"", "mi\"", "s = \"[ab]\" + \"c\""],
+    ["s = \"ab\" + [\"]c\"", "ma\"", "s = \"ab\" + [\"c\"]"]
+  ],
+  "a count picks the nth pair out": [
+    ["((a[b]))", "2mi(", "([(ab)])"],
+    ["((a[b]))", "2ma(", "[((ab))]"],
+    ["((a[b]))", "2md(", "(a[b])"],
+    ["((a[b]))", "2mr({", "{(a[b])}"],
+    ["\"a\"b\"[c]\"d\"", "2mi\"", "\"a\"[b\"c\"d]\""]
+  ],
+  "m is the closest pair of any kind": [
+    ["f(a, [b])", "mdm", "fa, [b]"],
+    ["(m[m])", "mdm", "m[m]"],
+    ["f(a, [b])", "mrm{", "f{a, [b]}"],
+    ["{(a[b])}", "mim", "{([ab])}"],
+    ["{(a[b])}", "2mam", "[{(ab)}]"],
+    ["{(a[b])}", "mammam", "[{(ab)}]"]
+  ],
+  "any char but a letter or digit pairs with itself": [
+    ["a !b[c]! d", "mi!", "a ![bc]! d"],
+    ["x_a[b]_y", "mi_", "x_[ab]_y"],
+    ["*a[b]*", "ma*", "[*ab*]"],
+    ["/a[b]/", "mi/", "/[ab]/"],
+    ["a[b]c", "miz", "a[b]c"]
+  ],
+  "mm goes to the matching bracket": [
+    ["f[(]a(b))", "mm", "f(a(b)[)]"],
+    ["f(a(b)[)]", "mm", "f[(]a(b))"],
+    ["f[(]ab)", "vmm", "f[(ab)]"],
+    ["a [\"]b\"", "mm", "a \"b[\"]"],
+    ["[a](b)", "mm", "[a](b)"]
+  ],
+  "mip and map select paragraphs": [
+    ["a\nb\n\n[c]\nd\n\ne", "mip", "a\nb\n\n[c\nd\n]\ne"],
+    ["a\nb\n\n[c]\nd\n\ne", "map", "a\nb\n\n[c\nd\n\n]e"],
+    ["a\n\n[b]", "map", "a\n[\nb]"],
+    ["a\n[\n]b\n", "mip", "a\n\n[b\n]"],
+    ["a\n[\n]", "mip", "[a\n]\n"],
+    ["[a]\n\nb\n\nc", "2mip", "[a\n\nb\n]\nc"]
+  ],
+  "] p and [ p go by paragraphs": [
+    ["[a]\nb\n\nc\nd", "]p", "[a\nb\n\n]c\nd"],
+    ["[a]\nb\n\nc\nd", "]p]p", "a\nb\n\n[c\nd]"],
+    ["[a]\n\nb\n\nc", "2]p", "[a\n\nb\n\n]c"],
+    ["a\n\nc[d]", "[p", "a\n\n[<cd]"],
+    ["a\n\nc[d]", "[p[p", "[<a\n\n]cd"],
+    ["[a]\n\nb\n\nc", "v]p]p", "[a\n\nb\n\n]c"]
+  ],
+  "] space and [ space add blank lines": [
+    ["a[b]\nc", "]<space>", "a[b]\n\nc"],
+    ["a[b]\nc", "[<space>", "\na[b]\nc"],
+    ["a[b]\nc", "2]<space>", "a[b]\n\n\nc"],
+    ["a[b]\nc", "]<space>u", "a[b]\nc"]
   ]
 }

@@ -2,6 +2,7 @@
 
 use super::buffer::{Buffer, Sel};
 use super::motion::{self, indent_unit};
+use super::surround::{self, pair};
 use super::wrap::TAB;
 
 /// Yanked text, and whether it's whole lines, which paste as lines.
@@ -148,6 +149,18 @@ pub fn indent(b: &mut Buffer, more: bool) {
     b.clamp();
 }
 
+/// Puts a blank line below the selection's lines, or above them.
+pub fn blank_line(b: &mut Buffer, below: bool) {
+    if below {
+        let line = b.line_of(b.sel.to());
+        b.insert(b.line_end(line), "\n");
+    } else {
+        let at = b.line_start(b.line_of(b.sel.from()));
+        b.insert(at, "\n");
+        b.sel = Sel::new(b.sel.anchor + 1, b.sel.head + 1);
+    }
+}
+
 /// Joins the selection's lines, or its line and the next, with single spaces.
 pub fn join(b: &mut Buffer) {
     let first = b.line_of(b.sel.from());
@@ -175,17 +188,6 @@ pub fn join(b: &mut Buffer) {
     }
 }
 
-/// The pair a surround char stands for, open and close.
-pub fn pair(c: char) -> (char, char) {
-    match c {
-        '(' | ')' => ('(', ')'),
-        '[' | ']' => ('[', ']'),
-        '{' | '}' => ('{', '}'),
-        '<' | '>' => ('<', '>'),
-        c => (c, c),
-    }
-}
-
 /// Puts the pair for `c` around the selection, and selects it with them.
 pub fn surround_add(b: &mut Buffer, c: char) {
     let (open, close) = pair(c);
@@ -196,58 +198,22 @@ pub fn surround_add(b: &mut Buffer, c: char) {
     b.clamp();
 }
 
-/// Where the pair for `c` closest around the selection is, open and close.
-pub fn surrounding(b: &Buffer, c: char) -> Option<(usize, usize)> {
-    let (open, close) = pair(c);
-    let (from, to) = (b.sel.from(), b.sel.to());
-    if open == close {
-        let before = (0..from).rev().find(|&i| b.char(i) == Some(open))?;
-        let after = (to + 1..b.len()).find(|&i| b.char(i) == Some(close))?;
-        return Some((before, after));
-    }
-    let mut depth = 0;
-    let mut start = None;
-    for i in (0..from).rev() {
-        match b.char(i) {
-            Some(x) if x == close => depth += 1,
-            Some(x) if x == open && depth == 0 => {
-                start = Some(i);
-                break;
-            }
-            Some(x) if x == open => depth -= 1,
-            _ => {}
-        }
-    }
-    let start = start?;
-    let mut depth = 0;
-    for i in start + 1..b.len() {
-        match b.char(i) {
-            Some(x) if x == open => depth += 1,
-            Some(x) if x == close && depth == 0 => {
-                return (i > to || i >= from).then_some((start, i));
-            }
-            Some(x) if x == close => depth -= 1,
-            _ => {}
-        }
-    }
-    None
-}
-
-/// Takes off the pair for `c` around the selection. Returns whether there was one.
-pub fn surround_delete(b: &mut Buffer, c: char) -> bool {
-    let Some((open, close)) = surrounding(b, c) else {
+/// Takes off the `n`th pair for `c` out from the cursor. Returns whether there was one.
+pub fn surround_delete(b: &mut Buffer, c: char, n: usize) -> bool {
+    let Some((open, close)) = surround::find(b, c, n.max(1)) else {
         return false;
     };
     b.remove(close, close + 1);
     b.remove(open, open + 1);
-    b.sel = Sel::new(b.sel.anchor.saturating_sub(1), b.sel.head.saturating_sub(1));
+    let shift = |p: usize| p.saturating_sub((p > open) as usize + (p >= close) as usize);
+    b.sel = Sel::new(shift(b.sel.anchor), shift(b.sel.head));
     b.clamp();
     true
 }
 
-/// Swaps the pair for `from` around the selection for the pair for `to`.
-pub fn surround_replace(b: &mut Buffer, from: char, to: char) -> bool {
-    let Some((open, close)) = surrounding(b, from) else {
+/// Swaps the `n`th pair for `from` out from the cursor for the pair for `to`.
+pub fn surround_replace(b: &mut Buffer, from: char, to: char, n: usize) -> bool {
+    let Some((open, close)) = surround::find(b, from, n.max(1)) else {
         return false;
     };
     let (o, c) = pair(to);

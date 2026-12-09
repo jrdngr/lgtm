@@ -349,7 +349,7 @@ impl Editor {
 impl Open {
     /// Works out the gutter's marks again when the text or its base changed.
     fn remark(&mut self) {
-        let Some(base) = &self.base else {
+        let Some(base) = &self.buf.base else {
             return;
         };
         if self

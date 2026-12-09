@@ -337,7 +337,7 @@ impl Editor {
         };
         o.buf.path = full;
         o.buf.name = name;
-        o.base = None;
+        o.buf.base = None;
         o.base_asked = false;
         o.marks = None;
         o.colors = None;

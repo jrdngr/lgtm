@@ -5,6 +5,7 @@ pub mod editing;
 mod items;
 mod langs;
 pub mod nodes;
+pub mod objects;
 mod queries;
 mod refs;
 

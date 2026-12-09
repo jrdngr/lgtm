@@ -86,6 +86,9 @@ pub struct Buffer {
     pub column: Option<usize>,
     /// The file's time and size when last read or written, to notice other writes.
     stamp: Option<(SystemTime, u64)>,
+    /// The file at `@-`, for the diff gutter and the change keys: `None` until it's read. A
+    /// file not there is empty.
+    pub base: Option<String>,
 }
 
 /// When the file at `path` last changed, and its size.
@@ -119,6 +122,7 @@ impl Buffer {
             redo: vec![],
             column: None,
             stamp: stamp(path),
+            base: None,
         }
     }
 

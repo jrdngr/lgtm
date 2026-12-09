@@ -5,13 +5,15 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::buffer::{Buffer, Sel};
 use super::comment;
 use super::fold::Fold;
+use super::goto;
 use super::indent;
-use super::keymap::{self, Align, Cmd, Found, Pick};
+use super::keymap::{self, Align, Cmd, Found, Pick, Target};
 use super::markdown;
 use super::motion;
 use super::objects;
 use super::ops::{self, Register};
 use super::repeat::{Entry, LastInsert};
+use super::surround;
 
 /// The biggest count a command takes.
 const MAX_COUNT: usize = 100_000;
@@ -528,6 +530,22 @@ impl Keys {
                 }
             }
             Cmd::Fold(fold) => return Action::Fold(fold),
+            Cmd::MatchBracket => {
+                if let Some(to) = surround::matching(b, head) {
+                    self.go(b, to);
+                }
+            }
+            Cmd::Goto { to, forward } => self.goto(b, to, forward),
+            Cmd::EdgeChange { last } => {
+                if let Some((from, to)) = goto::edge_change(b, last) {
+                    b.extra.clear();
+                    b.sel = Sel::new(from, to);
+                }
+            }
+            Cmd::BlankLine { below } => {
+                b.checkpoint();
+                ops::blank_line(b, below);
+            }
             Cmd::SurroundAdd => self.awaiting = Some(Await::SurroundAdd),
             Cmd::SurroundDelete => self.awaiting = Some(Await::SurroundDelete),
             Cmd::SurroundReplace => self.awaiting = Some(Await::SurroundReplace(None)),
@@ -579,6 +597,30 @@ impl Keys {
         Action::None
     }
 
+    /// Goes to the count's next or previous `to`. Paragraphs keep where the first step
+    /// started, so a count selects that many.
+    fn goto(&self, b: &mut Buffer, to: Target, forward: bool) {
+        let start = b.sel;
+        let (mut first, mut last) = (None, None);
+        for _ in 0..self.times {
+            let Some(sel) = goto::next(b, to, forward) else {
+                break;
+            };
+            first.get_or_insert(sel.0);
+            b.sel = Sel::new(sel.0, sel.1);
+            last = Some(sel);
+        }
+        b.sel = start;
+        if let (Some(first), Some((anchor, head))) = (first, last) {
+            let anchor = if to == Target::Paragraph {
+                first
+            } else {
+                anchor
+            };
+            self.take(b, (anchor, head));
+        }
+    }
+
     /// Runs a command that waited for `c`.
     fn finish(&mut self, b: &mut Buffer, wait: Await, c: char) -> Action {
         match wait {
@@ -606,19 +648,19 @@ impl Keys {
             Await::SurroundAdd => {}
             Await::SurroundDelete => {
                 self.edit(b);
-                if !ops::surround_delete(b, c) {
+                if !ops::surround_delete(b, c, self.times) {
                     b.drop_empty_checkpoint();
                     return Action::Notice(format!("no {c} around the selection"));
                 }
             }
-            Await::Object(around) => match objects::object(b, c, around) {
+            Await::Object(around) => match objects::object(b, c, around, self.times) {
                 Some((from, to)) => self.take(b, (from, to)),
                 None => return Action::Notice(format!("no {c} object here")),
             },
             Await::SurroundReplace(None) => self.awaiting = Some(Await::SurroundReplace(Some(c))),
             Await::SurroundReplace(Some(from)) => {
                 self.edit(b);
-                if !ops::surround_replace(b, from, c) {
+                if !ops::surround_replace(b, from, c, self.times) {
                     b.drop_empty_checkpoint();
                     return Action::Notice(format!("no {from} around the selection"));
                 }

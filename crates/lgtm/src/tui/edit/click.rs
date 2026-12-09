@@ -61,7 +61,7 @@ impl Editor {
         self.drag_from = None;
         let b = &mut self.open[self.cur].buf;
         b.sel = Sel::point(at);
-        if let Some((from, to)) = objects::object(b, 'w', false) {
+        if let Some((from, to)) = objects::object(b, 'w', false, 1) {
             b.sel = Sel::new(from, to);
         }
         b.column = None;
