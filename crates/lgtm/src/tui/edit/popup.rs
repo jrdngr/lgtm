@@ -58,6 +58,7 @@ impl Editor {
 
     /// Draws the hover or the completion menu, and signature help, in the text's area `body`.
     pub(super) fn draw_popups(&mut self, c: &mut Canvas, body: Rect) {
+        self.drop_stale_menu();
         if let Some(at) = self.actions.as_ref().map(|a| a.at) {
             if let Some(cell) = self.cell_of(at) {
                 self.draw_actions(c, body, cell);

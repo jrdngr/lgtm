@@ -450,6 +450,12 @@ impl Editor {
         if self.finder.is_some() {
             return;
         }
+        if matches!(
+            ev.kind,
+            MouseEventKind::Down(_) | MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
+        ) {
+            self.close_menu();
+        }
         if !self.sidebar.contains(ev.column, ev.row)
             && let Some(p) = self.open.get_mut(self.cur).and_then(|o| o.preview.as_mut())
         {
@@ -845,6 +851,7 @@ impl Editor {
             r.paste(text);
             return;
         }
+        self.close_menu();
         if let Some(open) = self.open.get_mut(self.cur) {
             self.keys
                 .put_text(&mut open.buf, &text.replace("\r\n", "\n"));
@@ -882,6 +889,7 @@ impl Editor {
 
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
         self.notice = None;
+        self.drop_stale_menu();
         if let Some(o) = self.open.get_mut(self.cur) {
             o.loose = false;
         }

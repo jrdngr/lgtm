@@ -161,7 +161,7 @@ impl Editor {
 
 /// Makes `edits`, whose places are in the text as it was, keeping the selection on the same
 /// text.
-fn edit_buffer(b: &mut Buffer, edits: &[(lgtm_lsp::Range, String)], enc: pos::Encoding) {
+pub(super) fn edit_buffer(b: &mut Buffer, edits: &[(lgtm_lsp::Range, String)], enc: pos::Encoding) {
     let mut spans: Vec<(usize, usize, &str)> = edits
         .iter()
         .map(|(r, t)| {

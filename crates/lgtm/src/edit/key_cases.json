@@ -27,7 +27,8 @@
     ["a\n[b]", "i<bs><esc>", "a[b]"],
     ["foo ba[r]", "a<C-w><esc>", "foo[ ]"],
     ["[a]b\ncd", "vAX<esc>", "[abX\n]cd"],
-    ["a[b\nc]d", "vIX<esc>", "a[b\nXc]d"]
+    ["a[b\nc]d", "vIX<esc>", "a[b\nXc]d"],
+    ["[a]bc\n«a»bc\n", "vAX<esc>", "[abcX\n]«abcX\n»"]
   ],
   "new lines keep the indent": [
     ["    a[b]\nc", "ox<esc>", "    ab\n    x[\n]c"],

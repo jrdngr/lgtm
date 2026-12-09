@@ -2,8 +2,14 @@
 //! the one picked shown in the text, and putting it in.
 
 mod apply;
+mod resolve;
 
-use std::path::PathBuf;
+pub use resolve::Late;
+
+#[cfg(test)]
+mod tests_menu;
+
+use std::path::{Path, PathBuf};
 
 use lgtm_core::fuzzy;
 use lgtm_lsp::{Item, pos};
@@ -37,6 +43,8 @@ pub struct Menu {
     enc: pos::Encoding,
     /// The text and cursors from before the pick was shown in it.
     before: Option<(Rope, Sel, Vec<Sel>)>,
+    /// The buffer's version and cursors as the menu last left them or narrowed to them.
+    seen: (u64, Sel, Vec<Sel>),
     /// The items asked to be filled in with their docs.
     asked: Vec<usize>,
 }
@@ -59,8 +67,19 @@ impl Menu {
             incomplete,
             enc,
             before: None,
+            seen: (0, Sel::point(0), vec![]),
             asked: vec![],
         }
+    }
+
+    fn see(&mut self, b: &Buffer) {
+        self.seen = (b.version, b.sel, b.extra.clone());
+    }
+
+    /// Whether `b`, the file at `path`, is as the menu last saw it, so that its pick can come
+    /// out of the text or go in at its word.
+    pub fn fits(&self, path: &Path, b: &Buffer) -> bool {
+        path == self.path && self.seen == (b.version, b.sel, b.extra.clone())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -109,6 +128,7 @@ impl Menu {
         };
         self.sel = None;
         self.top = 0;
+        self.see(b);
     }
 
     /// Moves the pick `by` rows, wrapping, from none picked.
@@ -140,6 +160,7 @@ impl Menu {
         };
         self.before = Some((b.text.clone(), b.sel, b.extra.clone()));
         apply::put(b, self.item(n), self.from, self.enc, false);
+        self.see(b);
     }
 
     /// Takes the pick shown out of the text, back to what was typed.
@@ -148,15 +169,48 @@ impl Menu {
             b.set_text(text);
             b.sel = sel;
             b.extra = extra;
+            self.see(b);
         }
     }
 
     /// Puts the pick in for good, with the edits it brings elsewhere, like an import, and
-    /// returns what went in at the primary's gap. None when there's no pick.
-    pub fn accept(&mut self, b: &mut Buffer) -> Option<Completed> {
-        let n = self.sel?;
+    /// returns its place in the server's list and what went in at the primary's gap. None
+    /// when there's no pick.
+    pub fn accept(&mut self, b: &mut Buffer) -> Option<(usize, Completed)> {
+        let (i, _) = self.picked()?;
         self.revert(b);
-        Some(apply::put(b, self.item(n), self.from, self.enc, true))
+        let n = self.sel?;
+        Some((i, apply::put(b, self.item(n), self.from, self.enc, true)))
+    }
+}
+
+/// Where completions were asked for: the file, the cursor, and its line up to it.
+pub struct Asked {
+    path: PathBuf,
+    at: usize,
+    line: String,
+}
+
+impl Asked {
+    pub fn new(path: &Path, b: &Buffer) -> Self {
+        let at = b.sel.head;
+        Self {
+            path: path.to_path_buf(),
+            at,
+            line: b.slice(b.line_start(b.line_of(at)), at),
+        }
+    }
+
+    /// Whether an answer still fits `b`, the file at `path`: its line the same up to where
+    /// it was asked, and only a word typed after.
+    pub fn holds(&self, path: &Path, b: &Buffer) -> bool {
+        let head = b.sel.head;
+        let start = b.line_start(b.line_of(head));
+        path == self.path
+            && start <= self.at
+            && self.at <= head
+            && b.slice(start, self.at) == self.line
+            && b.slice(self.at, head).chars().all(is_word)
     }
 }
 
@@ -174,6 +228,7 @@ impl Editor {
             return false;
         };
         let b = &mut o.buf;
+        let enc = menu.enc;
         let half = (ROWS / 2) as isize;
         match key.code {
             KeyCode::Down | KeyCode::Tab => menu.pick(1, b),
@@ -190,17 +245,17 @@ impl Editor {
                 self.ask_signature();
             }
             KeyCode::Enter if menu.sel.is_some() => {
-                if let Some(done) = menu.accept(b) {
-                    self.keys.completed(done);
+                if let Some(took) = menu.accept(b) {
+                    self.took(took, enc);
                 }
                 self.menu = None;
                 self.menu_closed();
             }
             _ => {
-                let done = menu.accept(b);
-                let accepted = done.is_some();
-                if let Some(done) = done {
-                    self.keys.completed(done);
+                let took = menu.accept(b);
+                let accepted = took.is_some();
+                if let Some(took) = took {
+                    self.took(took, enc);
                 }
                 let typing = matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace) && !ctrl;
                 if accepted || !typing {
@@ -211,6 +266,32 @@ impl Editor {
         }
         self.resolve_pick();
         true
+    }
+
+    /// Puts the pick in and closes the menu, for input that isn't the menu's.
+    pub(super) fn close_menu(&mut self) {
+        self.drop_stale_menu();
+        let (Some(mut menu), Some(o)) = (self.menu.take(), self.open.get_mut(self.cur)) else {
+            return;
+        };
+        if let Some(took) = menu.accept(&mut o.buf) {
+            self.took(took, menu.enc);
+        }
+    }
+
+    /// Closes the menu, leaving the text as it is, once the text, the cursors, the file in
+    /// view or the mode changed other than through it.
+    pub(super) fn drop_stale_menu(&mut self) {
+        let fresh = self.menu.as_ref().is_some_and(|m| {
+            self.keys.mode == Mode::Insert
+                && self
+                    .open
+                    .get(self.cur)
+                    .is_some_and(|o| m.fits(&o.real, &o.buf))
+        });
+        if !fresh {
+            self.menu = None;
+        }
     }
 
     /// After `Enter` put the pick in: asks again when it ends in a char that asks, and for
@@ -225,31 +306,6 @@ impl Editor {
             self.ask_completion(Some(c));
         }
         self.ask_signature();
-    }
-
-    /// Asks the server to fill in the picked item's docs, once, when it came without them.
-    fn resolve_pick(&mut self) {
-        let Some(menu) = self.menu.as_mut() else {
-            return;
-        };
-        let Some((i, item)) = menu.picked() else {
-            return;
-        };
-        if item.docs.is_some() || menu.asked.contains(&i) {
-            return;
-        }
-        let ticket = self.servers.lsp.resolve_item(&menu.path, item);
-        if ticket.is_some() {
-            menu.asked.push(i);
-            self.servers.resolve_item = ticket.map(|t| (t, i));
-        }
-    }
-
-    /// Takes a picked item filled in by the server.
-    pub(super) fn item_resolved(&mut self, i: usize, item: Option<Item>) {
-        if let (Some(menu), Some(item)) = (self.menu.as_mut(), item) {
-            menu.resolved(i, item);
-        }
     }
 
     /// After a key in insert mode: narrows the menu to what's typed, or asks for one when a
@@ -305,7 +361,7 @@ mod tests {
     use lgtm_lsp::{Pos, Range};
     use std::path::Path;
 
-    fn item(label: &str, sort: &str) -> Item {
+    pub(super) fn item(label: &str, sort: &str) -> Item {
         Item {
             label: label.into(),
             filter: label.into(),
@@ -377,7 +433,7 @@ mod tests {
     }
 
     /// An editor typing at `|` in `text`, with the menu open on `items` for the word there.
-    fn menu_on(text: &str, items: Vec<Item>) -> (tempfile::TempDir, Editor) {
+    pub(super) fn menu_on(text: &str, items: Vec<Item>) -> (tempfile::TempDir, Editor) {
         let dir = tempfile::tempdir().unwrap();
         let at = text.find('|').unwrap();
         std::fs::write(dir.path().join("a.txt"), text.replace('|', "")).unwrap();
@@ -393,17 +449,17 @@ mod tests {
         (dir, e)
     }
 
-    fn press(e: &mut Editor, keys: &str) {
+    pub(super) fn press(e: &mut Editor, keys: &str) {
         for key in crate::edit::spec::keys(keys) {
             e.key(key);
         }
     }
 
-    fn text(e: &Editor) -> String {
+    pub(super) fn text(e: &Editor) -> String {
         e.open[e.cur].buf.text.to_string()
     }
 
-    fn pu() -> Vec<Item> {
+    pub(super) fn pu() -> Vec<Item> {
         vec![item("push", "1"), item("put", "2")]
     }
 

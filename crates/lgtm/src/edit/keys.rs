@@ -278,7 +278,11 @@ impl Keys {
         let version = b.version;
         let was = self.mode;
         let action = if cmd.each() {
-            self.each(b, cmd.by_line(), |k, b| k.run_counted(b, cmd, view, count))
+            // Each selection runs it in the mode it started in.
+            self.each(b, cmd.by_line(), |k, b| {
+                k.mode = was;
+                k.run_counted(b, cmd, view, count)
+            })
         } else {
             self.run_counted(b, cmd, view, count)
         };

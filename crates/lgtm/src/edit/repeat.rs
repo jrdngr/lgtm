@@ -72,7 +72,12 @@ impl Keys {
                     Entry::Key(key) => {
                         self.press(b, *key, view);
                     }
-                    Entry::Completion(c) => complete_again(b, c),
+                    Entry::Completion(c) => {
+                        self.each(b, false, |_, b| {
+                            complete_again(b, c);
+                            Action::None
+                        });
+                    }
                 }
             }
             if self.mode == Mode::Insert {
@@ -85,7 +90,7 @@ impl Keys {
     }
 }
 
-/// Puts a completion in again at the primary selection, as it went in at first.
+/// Puts a completion in again at the selection, as it went in at first.
 fn complete_again(b: &mut Buffer, c: &Completed) {
     let head = b.sel.head;
     let from = head.saturating_sub(c.before);

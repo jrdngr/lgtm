@@ -6,7 +6,7 @@ use std::path::Path;
 use lgtm_lsp::{At, Event, Goto, Lsp, Severity, pos};
 use ratatui::style::Color;
 
-use super::complete::Menu;
+use super::complete::{Asked, Late, Menu};
 use super::finder::{self, Finder};
 use super::{Editor, Open};
 use crate::edit::buffer::{Buffer, Sel};
@@ -22,10 +22,14 @@ pub struct Servers {
     hover: Option<u64>,
     goto: Option<u64>,
     pub(super) complete: Option<u64>,
+    /// Where completions were last asked for.
+    pub(super) asked: Option<Asked>,
     pub(super) actions: Option<u64>,
     pub(super) resolve: Option<u64>,
-    /// Filling in a completion's docs, and which item it is.
-    pub(super) resolve_item: Option<(u64, usize)>,
+    /// Filling in completions, and which item each is.
+    pub(super) resolve_item: Vec<(u64, usize)>,
+    /// Filling in a completion already put in.
+    pub(super) late: Option<Late>,
     pub(super) signature: Option<u64>,
     /// When the editor started, for the busy spinner.
     born: std::time::Instant,
@@ -41,9 +45,11 @@ impl Servers {
             hover: None,
             goto: None,
             complete: None,
+            asked: None,
             actions: None,
             resolve: None,
-            resolve_item: None,
+            resolve_item: vec![],
+            late: None,
             signature: None,
             born: std::time::Instant::now(),
         };
@@ -120,6 +126,7 @@ impl Editor {
                 lsp.close(&path);
             }
         }
+        self.drop_stale_menu();
         for event in self.servers.lsp.poll() {
             self.event(event);
         }
@@ -177,14 +184,7 @@ impl Editor {
                 self.servers.resolve = None;
                 self.resolved(action, enc);
             }
-            Event::ItemResolved { ticket, item } => {
-                if let Some((t, i)) = self.servers.resolve_item
-                    && t == ticket
-                {
-                    self.servers.resolve_item = None;
-                    self.item_resolved(i, item);
-                }
-            }
+            Event::ItemResolved { ticket, item } => self.item_resolved(ticket, item),
             Event::Signatures { ticket, found } if self.servers.signature == Some(ticket) => {
                 self.servers.signature = None;
                 self.signatures(found);
@@ -424,10 +424,17 @@ impl Editor {
         if ticket.is_some() {
             self.servers.complete = ticket;
         }
+        self.servers.asked = Some(Asked::new(&o.real, &o.buf));
     }
 
-    /// Opens the completion menu on what came, narrowed to what's typed since.
-    fn completed(&mut self, items: Vec<lgtm_lsp::Item>, incomplete: bool, enc: pos::Encoding) {
+    /// Opens the completion menu on what came, narrowed to what's typed since, unless the
+    /// text where it was asked for changed.
+    pub(super) fn completed(
+        &mut self,
+        items: Vec<lgtm_lsp::Item>,
+        incomplete: bool,
+        enc: pos::Encoding,
+    ) {
         // A pick shown in the text stays until it's put in or taken out.
         if self.keys.mode != crate::edit::keys::Mode::Insert
             || self.menu.as_ref().is_some_and(|m| m.sel.is_some())
@@ -437,7 +444,15 @@ impl Editor {
         let Some(o) = self.open.get(self.cur) else {
             return;
         };
-        self.servers.resolve_item = None;
+        if !self
+            .servers
+            .asked
+            .as_ref()
+            .is_some_and(|a| a.holds(&o.real, &o.buf))
+        {
+            return;
+        }
+        self.servers.resolve_item.clear();
         let from = word_start(&o.buf, o.buf.sel.head);
         let mut menu = Menu::new(o.real.clone(), from, items, incomplete, enc);
         menu.narrow(&o.buf);

@@ -51,8 +51,9 @@ pub fn put(b: &mut Buffer, item: &Item, from: usize, enc: pos::Encoding, more: b
         .collect();
     if more {
         for (r, t) in &item.more {
-            let f = pos::to_char(&b.text, r.start, enc);
-            let t_end = pos::to_char(&b.text, r.end, enc);
+            let start = pos::to_char(&b.text, r.start, enc);
+            let end = pos::to_char(&b.text, r.end, enc);
+            let (f, t_end) = (start.min(end), start.max(end));
             if spans.iter().all(|&(sf, st)| t_end <= sf || f >= st) {
                 edits.push((f, t_end, t.as_str(), None));
             }
