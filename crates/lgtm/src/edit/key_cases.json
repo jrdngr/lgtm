@@ -19,21 +19,23 @@
     ["ab\n[c]d", "jj", "ab\n[c]d"]
   ],
   "insert and append type before and after the selection": [
-    ["a[b]c", "iX<esc>", "a[X]bc"],
-    ["a[b]c", "aX<esc>", "ab[X]c"],
-    ["  a[b]c\nd", "IX<esc>", "  [X]abc\nd"],
-    ["a[b]c\nd", "AX<esc>", "abc[X]\nd"],
-    ["a\n[b]", "i<bs><esc>", "[a]b"],
-    ["foo ba[r]", "a<C-w><esc>", "foo[ ]"]
+    ["a[b]c", "iX<esc>", "aX[b]c"],
+    ["a[b]c", "aX<esc>", "a[bX]c"],
+    ["  a[b]c\nd", "IX<esc>", "  X[a]bc\nd"],
+    ["a[b]c\nd", "AX<esc>", "abcX[\n]d"],
+    ["a\n[b]", "i<bs><esc>", "a[b]"],
+    ["foo ba[r]", "a<C-w><esc>", "foo[ ]"],
+    ["[a]b\ncd", "vAX<esc>", "[abX\n]cd"],
+    ["a[b\nc]d", "vIX<esc>", "a[b\nXc]d"]
   ],
   "new lines keep the indent": [
-    ["    a[b]\nc", "ox<esc>", "    ab\n    [x]\nc"],
-    ["a\n  [b]", "Ox<esc>", "a\n  [x]\n  b"],
-    ["    a[b]", "a<ret>c<esc>", "    ab\n    [c]"]
+    ["    a[b]\nc", "ox<esc>", "    ab\n    x[\n]c"],
+    ["a\n  [b]", "Ox<esc>", "a\n  x[\n]  b"],
+    ["    a[b]", "a<ret>c<esc>", "    a[b\n    c]"]
   ],
   "undo takes back a whole insert and redo puts it back": [
     ["a[b]c", "iXY<esc>u", "a[b]c"],
-    ["a[b]c", "iXY<esc>uU", "aX[Y]bc"],
+    ["a[b]c", "iXY<esc>uU", "aXY[b]c"],
     ["a[b]c", "i<esc>iX<esc>u", "a[b]c"]
   ],
   "word motions select what they move over": [
@@ -67,7 +69,7 @@
     ["  ab[c]", "gs", "  [a]bc"],
     ["  a[b]c", "<home>", "[ ] abc"],
     ["[a]bc\nd", "<end>", "ab[c]\nd"],
-    ["a[b]c\nd", "i<end>X<home>Y<esc>", "[Y]abcX\nd"]
+    ["a[b]c\nd", "i<end>X<home>Y<esc>", "Y[a]bcX\nd"]
   ],
   "x selects lines and extends a line at a time": [
     ["a[b]\ncd\ne", "x", "[ab\n]cd\ne"],
@@ -88,13 +90,13 @@
   "delete change yank and paste": [
     ["a[b]c", "d", "a[c]"],
     ["[ab\n]cd", "d", "[c]d"],
-    ["let [a]rgv = 1", "wcx<esc>", "let [x]= 1"],
+    ["let [a]rgv = 1", "wcx<esc>", "let x[=] 1"],
     ["[a]b", "yp", "a[a]b"],
-    ["[a]b cd", "wy", "ab[ ]cd"],
-    ["[a]bc", "vly", "a[b]c"],
+    ["[a]b cd", "wy", "[ab ]cd"],
+    ["[a]bc", "vly", "[ab]c"],
     ["[a]b\ncd", "xyp", "ab\n[ab\n]cd"],
     ["[a]b\ncd", "xyP", "[ab\n]ab\ncd"],
-    ["[a]b\ncd", "xcz<esc>", "[z]\ncd"],
+    ["[a]b\ncd", "xcz<esc>", "z[\n]cd"],
     ["a[b]c", "du", "a[b]c"]
   ],
   "replace case indent and join": [
@@ -165,27 +167,27 @@
     ["[a]", "3>u", "[a]"]
   ],
   "brackets and quotes type in pairs": [
-    ["[a]", "a(<esc>", "a[(])"],
+    ["[a]", "a(<esc>", "[a(])"],
     ["|", "i(x)<esc>", "(x[)]"],
     ["|", "i\"x\"<esc>", "\"x[\"]"],
     ["|", "idon't<esc>", "don'[t]"],
-    ["|", "ia(b<esc>", "a([b])"],
+    ["|", "ia(b<esc>", "a(b[)]"],
     ["|", "i(<bs><esc>", ""],
-    ["|", "i[x<esc>", "[[x]]"],
-    ["[a]b", "i(<esc>", "[(]ab"],
-    ["s = \"ab[c]", "a\"<esc>", "s = \"abc[\"]"],
-    ["[a]bc\"", "i\"<esc>", "[\"]abc\""],
-    ["s = \"a\\\"[b]", "a \"<esc>", "s = \"a\\\"b [\"]"]
+    ["|", "i[x<esc>", "[x[]]"],
+    ["[a]b", "i(<esc>", "([a]b"],
+    ["s = \"ab[c]", "a\"<esc>", "s = \"ab[c\"]"],
+    ["[a]bc\"", "i\"<esc>", "\"[a]bc\""],
+    ["s = \"a\\\"[b]", "a \"<esc>", "s = \"a\\\"[b \"]"]
   ],
   "a closer at a line's start lines up with its opener": [
-    ["if x {\n        [a]", "I}<esc>", "if x {\n[}]a"]
+    ["if x {\n        [a]", "I}<esc>", "if x {\n}[a]"]
   ],
   "indent stops and blank lines": [
     ["  [a]", ">", "    [a]"],
     ["      [a]", "<lt>", "    [a]"],
-    ["[a]b", "a<tab>x<esc>", "a   [x]b"],
-    ["      [a]", "i<bs>x<esc>", "    [x]a"],
-    ["  a[b]", "a<ret><ret>c<esc>", "  ab\n\n  [c]"],
+    ["[a]b", "a<tab>x<esc>", "[a   x]b"],
+    ["      [a]", "i<bs>x<esc>", "    x[a]"],
+    ["  a[b]", "a<ret><ret>c<esc>", "  a[b\n\n  c]"],
     ["  a[b]\nc", "o<esc>", "  ab\n[\n]c"]
   ],
   "several selections": [
@@ -193,9 +195,9 @@
     ["ab[c]\nx\nxyz\n", "C", "ab«c»\nx\nxy[z]\n"],
     ["abc\n[d]ef\n", "<A-C>", "[a]bc\n«d»ef\n"],
     ["[a]\nb\n", "CC", "«a»\n[b]\n"],
-    ["[a]\nb\nc\n", "CCiX<esc>", "«X»a\n«X»b\n[X]c\n"],
+    ["[a]\nb\nc\n", "CCiX<esc>", "X«a»\nX«b»\nX[c]\n"],
     ["[a]\nb\n", "CiX<esc>u", "«a»\n[b]\n"],
-    ["[a]\nb\n", "CAX<esc>", "a«X»\nb[X]\n"],
+    ["[a]\nb\n", "CAX<esc>", "aX«\n»bX[\n]"],
     ["«a»b[c]", ",", "ab[c]"],
     ["«a»b[c]", "<A-,>", "[a]bc"],
     ["[a]b«c»", ")", "«a»b[c]"],
@@ -211,5 +213,19 @@
     ["[ab\ncd]\n", "<A-s>", "[ab]\n«cd»\n"],
     ["[f]oo foo", "*vn", "«f»oo [f]oo"],
     ["[f]oo «f»oo", "n", "[f]oo «f»oo"]
+  ],
+  "dot repeats the last insert from the command that started it": [
+    ["a[b]c", "iX<esc>l.", "aXbX[c]"],
+    ["[a]b c", "cX<esc>w.", "XbX[c]"],
+    ["[a]\nb", "ox<esc>j.", "a\nx\nb\n[x]"],
+    ["[a]", "AX<esc>3.", "aXXX[X]"],
+    ["[a]", "AX<esc>3.u", "aXX[X]"],
+    ["[a]\nb", "CAX<bs>Y<esc>.", "aYY«\n»bY[Y]"],
+    ["[a]b", "a(<esc>l.", "a([b(])"]
+  ],
+  "an append keeps the selection until backspace goes past it": [
+    ["a[b]c", "aX<bs><bs><esc>", "a[c]"],
+    ["a[b]c", "aX<bs><bs>Y<esc>", "aY[c]"],
+    ["[ab]c", "i<del><del>Y<esc>", "Y[c]"]
   ]
 }

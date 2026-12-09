@@ -71,6 +71,7 @@ const EDIT: &[(&str, &str)] = &[
     ("> <", "indent, outdent"),
     ("J", "join lines"),
     ("~", "toggle case"),
+    (".", "repeat last insert"),
     ("u U", "undo, redo"),
     ("m s", "add surround"),
     ("m d  m r", "delete, replace surround"),

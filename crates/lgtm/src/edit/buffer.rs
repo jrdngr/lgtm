@@ -32,6 +32,17 @@ impl Sel {
     pub fn to(&self) -> usize {
         self.anchor.max(self.head)
     }
+
+    /// Whether char `i` is in the selection in insert mode, where `head` is a gap: the chars
+    /// from the anchor up to the gap, or from the gap through the anchor. One with its anchor
+    /// on the gap is only the gap.
+    pub fn holds_while_inserting(&self, i: usize) -> bool {
+        if self.head > self.anchor {
+            (self.anchor..self.head).contains(&i)
+        } else {
+            self.head < self.anchor && (self.head..=self.anchor).contains(&i)
+        }
+    }
 }
 
 #[derive(Clone)]

@@ -499,10 +499,11 @@ fn paint_line(
         .filter(|e| e.to() >= start && e.from() <= end_at)
         .copied()
         .collect();
-    let in_sel = |s: &Sel, i: usize| i >= s.from() && i <= s.to();
-    let selected = |i: usize| {
-        mode != Mode::Insert && (in_sel(&b.sel, i) || extra.iter().any(|e| in_sel(e, i)))
+    let in_sel = |s: &Sel, i: usize| match mode {
+        Mode::Insert => s.holds_while_inserting(i),
+        _ => i >= s.from() && i <= s.to(),
     };
+    let selected = |i: usize| in_sel(&b.sel, i) || extra.iter().any(|e| in_sel(e, i));
     let cursor = |i: usize| i == b.sel.head;
     let other = |i: usize| !cursor(i) && extra.iter().any(|e| e.head == i);
     let other_block = theme::fg(BG).bg(MUTED);

@@ -6,7 +6,7 @@ mod comment;
 pub mod fold;
 pub mod gutter;
 mod indent;
-mod insert;
+pub mod insert;
 pub mod keymap;
 pub mod keys;
 pub mod markdown;
@@ -15,6 +15,7 @@ pub mod multi;
 pub mod objects;
 pub mod ops;
 pub mod pairs;
+pub mod repeat;
 pub mod wrap;
 
 #[cfg(test)]

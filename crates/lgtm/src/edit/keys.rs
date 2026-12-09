@@ -11,6 +11,7 @@ use super::markdown;
 use super::motion;
 use super::objects;
 use super::ops::{self, Register};
+use super::repeat::{Entry, LastInsert};
 
 /// The biggest count a command takes.
 const MAX_COUNT: usize = 100_000;
@@ -120,8 +121,11 @@ pub struct Keys {
     /// The keys of a binding typed so far.
     pending: Vec<String>,
     awaiting: Option<Await>,
-    /// The buffer's version when insert mode started.
-    pub(super) inserted_at: u64,
+    /// Whether insert mode started with an append, so leaving it steps back a char.
+    pub(super) append: bool,
+    /// What's typed since a command started insert mode, and the last whole insert, for `.`.
+    pub(super) recording: Option<LastInsert>,
+    pub(super) last_insert: Option<LastInsert>,
     pub(super) register: Register,
     /// What each selection yanked, while a command runs at each.
     pub(super) yanks: Vec<Register>,
@@ -140,7 +144,7 @@ pub struct Keys {
     count: Option<usize>,
     /// How many times a command waiting for a char runs once it comes, or the count a
     /// command takes once.
-    times: usize,
+    pub(super) times: usize,
     /// The sticky prefix the keys typed go after, like `Z`, until Esc.
     sticky: Option<String>,
     /// The last command run, until the screen takes it.
@@ -207,10 +211,15 @@ impl Keys {
 
     pub fn press(&mut self, b: &mut Buffer, key: KeyEvent, view: View) -> Action {
         if self.mode == Mode::Insert {
-            return self.each(b, false, |k, b| {
+            self.recorded(Entry::Key(key));
+            let action = self.each(b, false, |k, b| {
                 k.insert_key(b, key);
                 Action::None
             });
+            if self.mode != Mode::Insert {
+                self.stop_recording();
+            }
+            return action;
         }
         if let Some(wait) = self.awaiting.take() {
             return match key.code {
@@ -248,25 +257,41 @@ impl Keys {
             Found::Run(cmd) => {
                 self.pending.clear();
                 self.ran = Some(cmd);
-                let version = b.version;
                 let count = self.count.take();
-                let action = if cmd.each() {
-                    self.each(b, cmd.by_line(), |k, b| k.run_counted(b, cmd, view, count))
-                } else {
-                    self.run_counted(b, cmd, view, count)
-                };
-                if self.mode != Mode::Insert
-                    && b.version != version
-                    && !matches!(cmd, Cmd::Undo | Cmd::Redo)
-                {
-                    renumber(b);
-                }
-                if !matches!(cmd, Cmd::Down | Cmd::Up | Cmd::HalfDown | Cmd::HalfUp) {
-                    b.column = None;
-                }
-                action
+                self.command(b, cmd, view, count)
             }
         }
+    }
+
+    /// Runs `cmd` from the key table, at each selection when it's one that does. One that
+    /// starts insert mode starts recording what's typed.
+    pub(super) fn command(
+        &mut self,
+        b: &mut Buffer,
+        cmd: Cmd,
+        view: View,
+        count: Option<usize>,
+    ) -> Action {
+        let version = b.version;
+        let was = self.mode;
+        let action = if cmd.each() {
+            self.each(b, cmd.by_line(), |k, b| k.run_counted(b, cmd, view, count))
+        } else {
+            self.run_counted(b, cmd, view, count)
+        };
+        if self.mode == Mode::Insert && was != Mode::Insert {
+            self.record(cmd);
+        }
+        if self.mode != Mode::Insert
+            && b.version != version
+            && !matches!(cmd, Cmd::Undo | Cmd::Redo)
+        {
+            renumber(b);
+        }
+        if !matches!(cmd, Cmd::Down | Cmd::Up | Cmd::HalfDown | Cmd::HalfUp) {
+            b.column = None;
+        }
+        action
     }
 
     /// Makes `f`'s markdown edit at the cursor, as one undo step, in a markdown file.
@@ -428,16 +453,13 @@ impl Keys {
             Cmd::Rotate { forward } => self.rotate(b, forward),
             Cmd::SelectMatches { split } => return Action::SelectMatches { split },
             Cmd::SplitLines => self.split_lines(b),
-            Cmd::Insert => self.enter_insert(b, b.sel.from()),
-            Cmd::Append => self.enter_insert(b, (b.sel.to() + 1).min(b.len())),
-            Cmd::InsertLineStart => {
-                let line = b.line_of(b.sel.from());
-                self.enter_insert(b, motion::first_non_blank(b, line));
+            Cmd::Insert => self.enter_insert(b, Sel::new(b.sel.to(), b.sel.from()), false),
+            Cmd::Append => {
+                let gap = (b.sel.to() + 1).min(b.len());
+                self.enter_insert(b, Sel::new(b.sel.from(), gap), true);
             }
-            Cmd::AppendLineEnd => {
-                let line = b.line_of(b.sel.to());
-                self.enter_insert(b, b.line_end(line));
-            }
+            Cmd::InsertLineStart => self.insert_at_line(b, false),
+            Cmd::AppendLineEnd => self.insert_at_line(b, true),
             Cmd::OpenBelow => self.open_line(b, true),
             Cmd::OpenAbove => self.open_line(b, false),
             Cmd::Delete if b.len() > 0 => {
@@ -452,11 +474,10 @@ impl Keys {
                 b.checkpoint();
                 let at = if b.len() > 0 { ops::change(b) } else { 0 };
                 b.sel = Sel::point(at);
-                self.start_insert(b);
+                self.start_insert(false);
             }
             Cmd::Yank if b.len() > 0 => {
                 self.keep(ops::yank(b));
-                b.sel = Sel::point(b.sel.head);
                 if self.select() {
                     self.mode = Mode::Normal;
                 }
@@ -510,6 +531,7 @@ impl Keys {
             Cmd::SurroundAdd => self.awaiting = Some(Await::SurroundAdd),
             Cmd::SurroundDelete => self.awaiting = Some(Await::SurroundDelete),
             Cmd::SurroundReplace => self.awaiting = Some(Await::SurroundReplace(None)),
+            Cmd::RepeatInsert => return self.repeat_insert(b, view),
             Cmd::Undo => {
                 b.undo();
             }
@@ -640,8 +662,10 @@ impl Keys {
             self.each(b, false, |_, b| {
                 let at = b.sel.head;
                 let text = indent::pasted(b, at, text);
+                let held = super::insert::hold(b);
                 b.insert(at, &text);
                 b.sel = Sel::point(at + text.chars().count());
+                held.release(b, true);
                 Action::None
             });
         } else if text.ends_with('\n') {

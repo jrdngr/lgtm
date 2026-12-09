@@ -26,6 +26,41 @@ pub fn comment(path: &str, source: &str) -> Option<Comment> {
     })
 }
 
+/// The line comment the line starting at byte `line_start` begins with, for a new line to
+/// carry on: the longest of the language's tokens that starts its text and starts a comment
+/// there, so not one inside a string. A script's `#!` line has none.
+pub fn line_comment(path: &str, source: &str, line_start: usize) -> Option<&'static str> {
+    let Comment::Line(token) = comment(path, source)? else {
+        return None;
+    };
+    let line = source[line_start..].split('\n').next().unwrap_or("");
+    let lead = line.len() - line.trim_start_matches([' ', '\t']).len();
+    let text = &line[lead..];
+    if line_start == 0 && text.starts_with("#!") {
+        return None;
+    }
+    let tokens: &[&'static str] = match lang_of(path, source) {
+        Some("rs") => &["//", "///", "//!"],
+        _ => &[token],
+    };
+    let token = tokens
+        .iter()
+        .filter(|t| text.starts_with(**t))
+        .max_by_key(|t| t.len())?;
+    let at = line_start + lead;
+    let in_comment = parse(path, source).is_none_or(|parsed| {
+        let mut node = parsed.root().descendant_for_byte_range(at, at + 1);
+        while let Some(n) = node {
+            if n.kind().contains("comment") {
+                return true;
+            }
+            node = n.parent();
+        }
+        false
+    });
+    in_comment.then_some(*token)
+}
+
 /// Whether a line break at `at` goes inside a bracket opened earlier on its line, or after
 /// a colon that starts a block in Python or YAML: the new line takes one more indent.
 pub fn opens(path: &str, source: &str, at: usize) -> bool {
@@ -91,6 +126,18 @@ mod tests {
         assert!(opens_at_bar("a.py", "def a():|\n"));
         assert!(opens_at_bar("a.yaml", "key:|\n"));
         assert!(!opens_at_bar("a.rs", "a:|\n"));
+    }
+
+    #[test]
+    fn a_line_comment_carries_on_with_its_longest_token_only_in_a_comment() {
+        let src = "fn a() {\n    /// doc\n    // note\n    let s = \"// no\";\n}\n";
+        let start = |n: usize| src.split_inclusive('\n').take(n).map(str::len).sum();
+        assert_eq!(line_comment("a.rs", src, start(1)), Some("///"));
+        assert_eq!(line_comment("a.rs", src, start(2)), Some("//"));
+        assert_eq!(line_comment("a.rs", src, start(3)), None);
+        assert_eq!(line_comment("a.py", "  # x\n", 0), Some("#"));
+        assert_eq!(line_comment("a.sh", "#!/bin/sh\n", 0), None);
+        assert_eq!(line_comment("a.css", "/* x */\n", 0), None);
     }
 
     #[test]

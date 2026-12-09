@@ -10,7 +10,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::Editor;
 use super::code::{is_word, word_start};
 use crate::edit::buffer::{Buffer, Sel};
+use crate::edit::insert;
 use crate::edit::keys::Mode;
+use crate::edit::repeat::Completed;
 
 /// The most rows the menu shows.
 pub const ROWS: usize = 10;
@@ -103,9 +105,11 @@ impl Menu {
     }
 
     /// Puts item `n` in for the word, with the edits it brings elsewhere, like an import.
-    pub fn apply(&self, n: usize, b: &mut Buffer) {
+    /// Returns what went in at the gap.
+    pub fn apply(&self, n: usize, b: &mut Buffer) -> Completed {
         let item = self.item(n);
         let head = b.sel.head;
+        let held = insert::hold(b);
         let (from, to, text) = match &item.edit {
             Some((range, text)) => {
                 let from = pos::to_char(&b.text, range.start, self.enc).min(head);
@@ -113,6 +117,11 @@ impl Menu {
                 (from, to, text.as_str())
             }
             None => (self.from, head, item.insert.as_str()),
+        };
+        let done = Completed {
+            before: head - from,
+            after: to - head,
+            text: text.to_string(),
         };
         b.remove(from, to);
         b.insert(from, text);
@@ -135,6 +144,8 @@ impl Menu {
             cursor = cursor + t.chars().count() - (end - start);
         }
         b.sel = Sel::point(cursor);
+        held.release(b, true);
+        done
     }
 }
 
@@ -160,7 +171,8 @@ impl Editor {
                 if let (Some(menu), Some(o)) = (menu, self.open.get_mut(self.cur))
                     && let Some(n) = menu.sel
                 {
-                    menu.apply(n, &mut o.buf);
+                    let done = menu.apply(n, &mut o.buf);
+                    self.keys.completed(done);
                 }
             }
             _ => {

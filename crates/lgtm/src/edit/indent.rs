@@ -3,6 +3,7 @@
 use lgtm_core::syntax::editing;
 
 use super::buffer::Buffer;
+use super::comment;
 use super::motion;
 use super::wrap::TAB;
 
@@ -29,9 +30,14 @@ pub fn line_break(b: &Buffer, at: usize) -> (String, Option<String>) {
 }
 
 /// Breaks the line at the gap `at`, indenting the new line, and returns where typing goes.
-/// Spaces after the gap go.
+/// Spaces after the gap go. A break after a line comment's text carries the comment on.
 pub fn break_line(b: &mut Buffer, at: usize) -> usize {
-    let (indent, closer) = line_break(b, at);
+    let line = b.line_of(at);
+    let typed = !b.slice(b.line_start(line), at).trim().is_empty();
+    let (indent, closer) = match typed.then(|| comment::carried(b, line)).flatten() {
+        Some(carried) => (carried, None),
+        None => line_break(b, at),
+    };
     // A line left with only its indent loses it.
     let at = match clear_blank(b, b.line_of(at)) {
         Some(start) => start,

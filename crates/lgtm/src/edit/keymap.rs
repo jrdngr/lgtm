@@ -91,6 +91,8 @@ pub enum Cmd {
     SurroundAdd,
     SurroundDelete,
     SurroundReplace,
+    /// `.`: the last insert again, from the command that started it.
+    RepeatInsert,
     Undo,
     Redo,
     Search,
@@ -181,6 +183,7 @@ impl Cmd {
                 | Smart
                 | ToggleCheck
                 | ToggleComment
+                | RepeatInsert
         )
     }
 
@@ -436,6 +439,7 @@ pub const BINDS: &[Bind] = &[
     b("m s", SurroundAdd, Both, "add surround"),
     b("m d", SurroundDelete, Both, "delete surround"),
     b("m r", SurroundReplace, Both, "replace surround"),
+    b(".", RepeatInsert, Both, "repeat last insert"),
     b("u", Undo, Both, "undo"),
     b("U", Redo, Both, "redo"),
     b("/", Search, Both, "search"),

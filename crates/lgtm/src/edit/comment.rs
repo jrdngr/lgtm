@@ -1,4 +1,4 @@
-//! Commenting the selection's lines out, or back in.
+//! Commenting the selection's lines out, or back in, and carrying a line comment on.
 
 use lgtm_core::syntax::editing::{self, Comment};
 
@@ -18,6 +18,14 @@ pub fn toggle(b: &mut Buffer) -> bool {
     }
     b.clamp();
     true
+}
+
+/// What a line opened next to `line` starts with when `line` is a line comment: its indent,
+/// its token and a space.
+pub fn carried(b: &Buffer, line: usize) -> Option<String> {
+    let start = b.text.char_to_byte(b.line_start(line));
+    let token = editing::line_comment(&b.name, &b.text.to_string(), start)?;
+    Some(format!("{}{token} ", b.indent(line)))
 }
 
 fn line_text(b: &Buffer, line: usize) -> String {

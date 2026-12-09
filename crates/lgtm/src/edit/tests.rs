@@ -182,6 +182,42 @@ fn space_c_comments_lines_at_their_least_indent_and_back() {
 }
 
 #[test]
+fn enter_o_and_capital_o_carry_a_line_comment_on() {
+    let src = "fn a() {\n    // one [t]wo\n}\n";
+    assert_eq!(
+        run_rs(src, "i<ret>x<esc>"),
+        "fn a() {\n    // one \n    // x[t]wo\n}\n"
+    );
+    assert_eq!(
+        run_rs(src, "ox<esc>"),
+        "fn a() {\n    // one two\n    // x[\n]}\n"
+    );
+    assert_eq!(
+        run_rs(src, "Ox<esc>"),
+        "fn a() {\n    // x[\n]    // one two\n}\n"
+    );
+    assert_eq!(run_rs("/// doc[.]\n", "ox<esc>"), "/// doc.\n/// x[\n]");
+    assert_eq!(run_py("  # [a]\n", "ox<esc>"), "  # a\n  # x[\n]");
+}
+
+#[test]
+fn a_comment_carries_on_only_from_a_comment_line_after_its_token() {
+    assert_eq!(run_rs("    [/]/ a\n", "i<ret><esc>"), "    \n    [/]/ a\n");
+    assert_eq!(
+        run_rs("let s = \"// [a]\";\n", "ox<esc>"),
+        "let s = \"// a\";\nx[\n]"
+    );
+    assert_eq!(run_rs("[a]\n", "ox<esc>"), "a\nx[\n]");
+}
+
+#[test]
+fn capital_i_and_a_on_an_empty_line_take_the_indent_a_new_line_would() {
+    let src = "fn a() {\n[\n]}\n";
+    assert_eq!(run_rs(src, "Ax<esc>"), "fn a() {\n    x[\n]}\n");
+    assert_eq!(run_rs(src, "I<esc>"), src);
+}
+
+#[test]
 fn space_c_skips_blank_lines_and_mixed_lines_comment_all() {
     let src = "[// a\n\nb]\n";
     assert_eq!(run_rs(src, "<space>c"), "[// // a\n\n// b]\n");
@@ -190,23 +226,23 @@ fn space_c_skips_blank_lines_and_mixed_lines_comment_all() {
 #[test]
 fn enter_inside_a_pair_puts_the_closer_on_its_own_line() {
     let src = "fn a() [{]}\n";
-    assert_eq!(run_rs(src, "a<ret>x<esc>"), "fn a() {\n    [x]\n}\n");
+    assert_eq!(run_rs(src, "a<ret>x<esc>;"), "fn a() {\n    [x]\n}\n");
     assert_eq!(
         run_rs("    f([x])\n", "i<ret>y<esc>"),
-        "    f(\n        [y]x)\n"
+        "    f(\n        y[x])\n"
     );
 }
 
 #[test]
 fn a_typed_bracket_and_enter_indent_the_next_line() {
     let src = "fn a() [{]\n";
-    assert_eq!(run_rs(src, "ox<esc>"), "fn a() {\n    [x]\n");
+    assert_eq!(run_rs(src, "ox<esc>"), "fn a() {\n    x[\n]");
     assert_eq!(
-        run_py("def a()[:]\n", "a<ret>x<esc>"),
+        run_py("def a()[:]\n", "a<ret>x<esc>;"),
         "def a():\n    [x]\n"
     );
     assert_eq!(
-        run_rs("    f([x]);\n", "a<ret>y<esc>"),
+        run_rs("    f([x]);\n", "a<ret>y<esc>;"),
         "    f(x\n        [y]\n    );\n"
     );
 }
@@ -214,7 +250,7 @@ fn a_typed_bracket_and_enter_indent_the_next_line() {
 #[test]
 fn enter_after_a_closed_line_keeps_its_indent() {
     assert_eq!(
-        run_rs("    f(x)[;]\n", "a<ret>y<esc>"),
+        run_rs("    f(x)[;]\n", "a<ret>y<esc>;"),
         "    f(x);\n    [y]\n"
     );
 }

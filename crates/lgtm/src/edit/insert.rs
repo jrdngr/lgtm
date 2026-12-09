@@ -1,27 +1,93 @@
-//! Insert mode: starting it, and the keys that type.
+//! Insert mode: starting it, the keys that type, and leaving it.
+//!
+//! While inserting, a selection's head is the gap typing goes into and its anchor the other
+//! end: typing before a selection leaves the anchor after the gap, typing after one leaves it
+//! before.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::buffer::{Buffer, Sel};
+use super::comment;
 use super::indent;
 use super::keys::{Keys, Mode};
 use super::motion;
 use super::pairs::{self, Typed};
 
+/// Which way a selection lies from its gap while edits there move its anchor along.
+pub struct Held {
+    after: bool,
+}
+
+/// Keeps the selection's anchor moving with the edits at its gap, until `release`.
+pub fn hold(b: &mut Buffer) -> Held {
+    b.extra.push(Sel::point(b.sel.anchor));
+    Held {
+        after: b.sel.head > b.sel.anchor,
+    }
+}
+
+impl Held {
+    /// Puts the anchor back where the edits moved it, or with `keep` false leaves the
+    /// selection as only its gap. A selection the gap went past is only the gap too.
+    pub fn release(self, b: &mut Buffer, keep: bool) {
+        let anchor = b.extra.pop().map_or(b.sel.anchor, |s| s.anchor);
+        let head = b.sel.head;
+        let kept = if self.after {
+            anchor < head
+        } else {
+            anchor >= head
+        };
+        b.sel = if keep && kept {
+            Sel::new(anchor, head)
+        } else {
+            Sel::point(head)
+        };
+    }
+}
+
 impl Keys {
-    pub(super) fn enter_insert(&mut self, b: &mut Buffer, at: usize) {
+    /// Starts inserting with `sel`. With `append`, leaving steps the head back onto the last
+    /// char of the selection.
+    pub(super) fn enter_insert(&mut self, b: &mut Buffer, sel: Sel, append: bool) {
         b.checkpoint();
-        b.sel = Sel::point(at);
-        self.start_insert(b);
+        b.sel = sel;
+        self.start_insert(append);
     }
 
-    pub(super) fn start_insert(&mut self, b: &Buffer) {
-        self.inserted_at = b.version;
+    pub(super) fn start_insert(&mut self, append: bool) {
+        self.append = append;
         self.mode = Mode::Insert;
     }
 
+    /// `I` and `A`: inserts at the cursor's line's first non-blank, or its end, the
+    /// selection stretching there in select mode. An empty line takes the indent a new line
+    /// there would.
+    pub(super) fn insert_at_line(&mut self, b: &mut Buffer, end: bool) {
+        b.checkpoint();
+        let line = b.line_of(b.sel.head);
+        let start = b.line_start(line);
+        if line > 0 && start == b.line_end(line) {
+            let indent = indent::line_break(b, b.line_end(line - 1)).0;
+            b.insert(start, &indent);
+            b.sel = Sel::point(start + indent.chars().count());
+        } else {
+            let at = if end {
+                b.line_end(line)
+            } else {
+                motion::first_non_blank(b, line)
+            };
+            let anchor = if self.mode == Mode::Select {
+                b.sel.anchor
+            } else {
+                at
+            };
+            b.sel = Sel::new(anchor, at);
+        }
+        self.start_insert(false);
+    }
+
     /// Opens a line below or above the selection's to type into: with its indent, and one more
-    /// below a line that opens a bracket.
+    /// below a line that opens a bracket. A line comment carries on onto it.
     pub(super) fn open_line(&mut self, b: &mut Buffer, below: bool) {
         b.checkpoint();
         let line = if below {
@@ -29,43 +95,56 @@ impl Keys {
         } else {
             b.line_of(b.sel.from())
         };
+        let carried = comment::carried(b, line);
         let at = if below {
             let end = b.line_end(line);
-            let indent = indent::line_break(b, end).0;
+            let indent = carried.unwrap_or_else(|| indent::line_break(b, end).0);
             b.insert(end, &format!("\n{indent}"));
             end + 1 + indent.chars().count()
         } else {
-            let indent = b.indent(line);
+            let indent = carried.unwrap_or_else(|| b.indent(line));
             let start = b.line_start(line);
             b.insert(start, &format!("{indent}\n"));
             start + indent.chars().count()
         };
         b.sel = Sel::point(at);
-        self.start_insert(b);
+        self.start_insert(false);
     }
 
     pub(super) fn insert_key(&mut self, b: &mut Buffer, key: KeyEvent) {
+        if key.code == KeyCode::Esc {
+            self.leave_insert(b);
+            return;
+        }
+        let held = hold(b);
+        let keep = self.type_key(b, key);
+        held.release(b, keep);
+    }
+
+    /// Back to normal mode. The selection stays, after an append without the gap's char.
+    fn leave_insert(&mut self, b: &mut Buffer) {
+        super::keys::renumber(b);
+        if let Some(start) = indent::clear_blank(b, b.line_of(b.sel.head)) {
+            b.sel = Sel::point(start);
+        }
+        // Once, for the first selection: the others' would drop older steps.
+        if self.index == 0 {
+            b.drop_empty_checkpoint();
+        }
+        self.mode = Mode::Normal;
+        let s = b.sel;
+        if self.append && s.head > s.anchor {
+            b.sel = Sel::new(s.anchor, s.head - 1);
+        }
+        b.clamp();
+    }
+
+    /// Makes a key's edit at the gap, or moves the gap. Returns whether the selection stays:
+    /// it does through edits, and goes when the gap moves.
+    fn type_key(&mut self, b: &mut Buffer, key: KeyEvent) -> bool {
         let at = b.sel.head;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Esc => {
-                super::keys::renumber(b);
-                if let Some(start) = indent::clear_blank(b, b.line_of(b.sel.head)) {
-                    b.sel = Sel::point(start);
-                }
-                let at = b.sel.head;
-                // Once, for the first selection: the others' would drop older steps.
-                if self.index == 0 {
-                    b.drop_empty_checkpoint();
-                }
-                self.mode = Mode::Normal;
-                // Back onto the last char typed, as vim does.
-                let typed = b.version != self.inserted_at;
-                let back = typed && at > b.line_start(b.line_of(at));
-                b.sel = Sel::point(if back { at - 1 } else { at });
-                b.clamp();
-                return;
-            }
             KeyCode::Char('w') if ctrl => {
                 let from = motion::word_back_from(b, at);
                 b.remove(from, at);
@@ -101,11 +180,15 @@ impl Keys {
                 let (to, column) = motion::vertical(b, at, by, b.column);
                 b.column = Some(column);
                 b.sel = Sel::point(to);
-                return;
+                return false;
             }
             _ => {}
         }
         b.column = None;
+        !matches!(
+            key.code,
+            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End
+        )
     }
 
     /// Types `c` at the gap `at`, with its closer when it opens a pair, over the same closer
