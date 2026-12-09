@@ -1,11 +1,11 @@
-//! `/` searches the diff's text. The match it finds is selected, so `n` and `N` go on to the
-//! next and previous match while the selection lasts. In select mode `/` starts from the
-//! selected text, and `n` and `N` look for it.
+//! `/` searches the diff's text by regex, as the editor does. The match it finds is
+//! selected, so `n` and `N` go on to the next and previous match while the selection lasts.
+//! In select mode `/` starts from the selected text, and `n` and `N` look for it.
 
 use super::Review;
 use super::command::CmdLine;
 use crate::edit::buffer::Sel;
-use crate::edit::motion;
+use crate::edit::search;
 
 impl Review {
     /// Opens the search line holding `text`.
@@ -17,13 +17,13 @@ impl Review {
         });
     }
 
-    /// The selection's text up to its first line break, for the search line.
+    /// A pattern for the selection's text up to its first line break, for the search line.
     pub(super) fn selection_needle(&self) -> String {
         let Some(s) = &self.selecting else {
             return String::new();
         };
         let text = self.selected_text(&s.buf);
-        text.lines().next().unwrap_or("").to_string()
+        regex::escape(text.lines().next().unwrap_or(""))
     }
 
     /// Selects the first match of `needle` after the cursor.
@@ -59,12 +59,15 @@ impl Review {
         };
         s.keys.search = Some(needle.clone());
         let b = &mut s.buf;
-        let at = if forward { b.sel.to() } else { b.sel.from() };
-        let Some((from, to)) = motion::search(b, at, &needle, forward) else {
+        let Ok(re) = search::regex(b, &needle) else {
+            self.notice = Some(format!("not a pattern: {needle}"));
+            return false;
+        };
+        let Some(found) = search::find(b, &re, (b.sel.from(), b.sel.to()), forward) else {
             self.notice = Some(format!("no match for {needle}"));
             return false;
         };
-        b.sel = Sel::new(from, to - 1);
+        b.sel = Sel::new(found.from, found.to - 1);
         self.follow_head();
         true
     }
@@ -155,5 +158,17 @@ mod tests {
         press(&mut r, KeyCode::Enter);
         assert!(r.selecting.is_none());
         assert_eq!(r.notice.as_deref(), Some("no match for nope"));
+    }
+
+    #[test]
+    fn searches_are_regexes_and_star_sets_one_for_n_and_shift_n() {
+        let mut r = review();
+        press(&mut r, KeyCode::Char('/'));
+        typed(&mut r, "\\(fo+");
+        press(&mut r, KeyCode::Enter);
+        assert_eq!(selected(&r), (2, "(foo".into()));
+        press(&mut r, KeyCode::Esc);
+        typed(&mut r, "jve*N");
+        assert_eq!(selected(&r), (2, "foo".into()));
     }
 }

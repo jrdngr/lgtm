@@ -697,7 +697,7 @@ impl Keys {
     /// Selects the next or previous match of `pattern`, and with `wraps` says so when it was
     /// found around the end of the file.
     fn find(&mut self, b: &mut Buffer, pattern: &str, forward: bool, wraps: bool) -> Action {
-        let re = match search::regex(pattern) {
+        let re = match search::regex(b, pattern) {
             Ok(re) => re,
             Err(_) => return Action::Notice(format!("not a pattern: {pattern}")),
         };

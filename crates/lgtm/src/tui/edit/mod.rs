@@ -747,6 +747,13 @@ impl Editor {
 
     /// Opens a picked item: a place found at its char, else a file at its line.
     fn go_to(&mut self, it: &finder::Item) {
+        // A file gone since the list was made isn't opened as a new one.
+        if !self.open.iter().any(|o| o.buf.name == it.path)
+            && let Err(e) = std::fs::metadata(self.root.join(&it.path))
+        {
+            self.notice = Some(format!("couldn't open {}: {e}", it.path));
+            return;
+        }
         let line = it.line.unwrap_or(0);
         match it.col {
             Some(col) => self.jump(&it.path, line.saturating_sub(1) as usize, col),
@@ -837,14 +844,19 @@ impl Editor {
         }
     }
 
-    /// Takes text the terminal pasted: into the line being typed, else the text.
+    /// Takes text the terminal pasted: into the line being typed or the list's query, else
+    /// the text.
     pub fn paste(&mut self, text: &str) {
         self.notice = None;
         if self.prompt.is_some() {
             self.type_in(text);
             return;
         }
-        if self.finder.is_some() || self.in_sidebar || self.previewing() {
+        if let Some(f) = self.finder.as_mut() {
+            f.paste(text);
+            return;
+        }
+        if self.in_sidebar || self.previewing() {
             return;
         }
         if let Some(r) = self.open.get_mut(self.cur).and_then(|o| o.resolve.as_mut()) {
@@ -1579,6 +1591,26 @@ mod tests {
         assert!(e.finder.is_some());
         press(&mut e, "<ret>");
         assert_eq!((name(&e), e.finder.is_none()), (picked, true));
+    }
+
+    #[test]
+    fn a_file_picked_that_is_gone_says_so_and_a_paste_narrows_the_list() {
+        let (dir, mut e) = editor_on("one\n");
+        for f in ["b.txt", "c.txt"] {
+            std::fs::write(dir.path().join(f), "x\n").unwrap();
+        }
+        e.set_files(crate::tui::walk::list(dir.path()));
+        press(&mut e, "<space>f");
+        e.paste("c.txt");
+        std::fs::remove_file(dir.path().join("c.txt")).unwrap();
+        press(&mut e, "<ret>");
+        assert_eq!(e.current().map(|b| b.name.as_str()), Some("a.txt"));
+        assert!(
+            e.notice
+                .as_deref()
+                .unwrap()
+                .starts_with("couldn't open c.txt: ")
+        );
     }
 
     #[test]

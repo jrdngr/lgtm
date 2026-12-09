@@ -31,9 +31,9 @@ impl Line {
 pub struct Prompt {
     pub line: Line,
     pub input: Input,
-    /// The selections before a pattern, which its matches show in place of as it's typed,
-    /// and which Esc brings back.
-    pub before: Option<(Sel, Vec<Sel>)>,
+    /// The selections and the view's first line and column before a pattern, which its
+    /// matches show in place of as it's typed, and which Esc brings back.
+    pub before: Option<(Sel, Vec<Sel>, (usize, usize))>,
     /// Where Up and Down are in the history.
     back: Option<usize>,
     /// Whether `C-r` waits for a register's name.
@@ -68,7 +68,8 @@ impl Editor {
     pub(super) fn open_prompt(&mut self, line: Line) {
         let mut p = Prompt::new(line);
         if line.pattern() {
-            p.before = self.current().map(|b| (b.sel, b.extra.clone()));
+            p.before = (self.open.get(self.cur))
+                .map(|o| (o.buf.sel, o.buf.extra.clone(), (o.top, o.left)));
             // `*` sets the search without typing it, so it's kept as typed searches are.
             if let Some(s) = self.keys.search.as_deref() {
                 self.history.patterns.push(s);
@@ -127,7 +128,7 @@ impl Editor {
     }
 
     fn cancel_prompt(&mut self) {
-        self.restore_selections();
+        self.restore();
         self.prompt = None;
     }
 
@@ -208,7 +209,7 @@ impl Editor {
             p.completing = None;
             return Outcome::None;
         }
-        self.restore_selections();
+        self.restore();
         let Some(p) = self.prompt.take() else {
             return Outcome::None;
         };
@@ -244,22 +245,24 @@ impl Editor {
         Outcome::None
     }
 
-    /// Puts back the selections a pattern started from.
-    fn restore_selections(&mut self) {
-        let Some((sel, extra)) = self.prompt.as_ref().and_then(|p| p.before.clone()) else {
+    /// Puts back the selections and the view a pattern started from.
+    fn restore(&mut self) {
+        let Some((sel, extra, (top, left))) = self.prompt.as_ref().and_then(|p| p.before.clone())
+        else {
             return;
         };
         if let Some(open) = self.open.get_mut(self.cur) {
             open.buf.sel = sel;
             open.buf.extra = extra;
             open.buf.clamp();
+            (open.top, open.left, open.place) = (top, left, None);
         }
     }
 
     /// Shows what the pattern typed so far selects, or the selections it started from while
     /// it selects nothing.
     fn preview(&mut self) {
-        self.restore_selections();
+        self.restore();
         let Some(p) = self.prompt.as_ref().filter(|p| !p.input.is_empty()) else {
             return;
         };

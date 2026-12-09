@@ -338,32 +338,3 @@ pub fn line_select(b: &Buffer, from: usize, to: usize) -> (usize, usize) {
     };
     (b.line_start(first), end_of(last))
 }
-
-/// The next match of `needle` after `at`, or before it going back, wrapping around, as
-/// `(start, end)` with `end` past it. Matching ignores case unless `needle` has a capital.
-pub fn search(b: &Buffer, at: usize, needle: &str, forward: bool) -> Option<(usize, usize)> {
-    let fold = !needle.chars().any(char::is_uppercase);
-    let norm = |c: char| {
-        if fold {
-            c.to_lowercase().next().unwrap_or(c)
-        } else {
-            c
-        }
-    };
-    let hay: Vec<char> = b.text.chars().map(norm).collect();
-    let pat: Vec<char> = needle.chars().map(norm).collect();
-    if pat.is_empty() || pat.len() > hay.len() {
-        return None;
-    }
-    let last = hay.len() - pat.len();
-    let hit = |i: usize| hay[i..i + pat.len()] == pat[..];
-    let found = if forward {
-        (at + 1..=last).chain(0..=at.min(last)).find(|&i| hit(i))
-    } else {
-        (0..at.min(last + 1))
-            .rev()
-            .chain((at.min(last)..=last).rev())
-            .find(|&i| hit(i))
-    };
-    found.map(|i| (i, i + pat.len()))
-}

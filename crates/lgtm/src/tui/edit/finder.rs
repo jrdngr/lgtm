@@ -64,8 +64,8 @@ pub struct Finder {
     all: Vec<(String, bool)>,
     /// The files git doesn't ignore, while `all` holds every file.
     listed: Option<Vec<(String, bool)>>,
-    /// The text of each file a search reads, by path.
-    texts: HashMap<String, String>,
+    /// The text of each file a search reads, by path, or none for one it can't.
+    texts: HashMap<String, Option<String>>,
     items: Vec<Item>,
     /// What a list of places found holds, unnarrowed.
     found: Vec<Item>,
@@ -223,7 +223,7 @@ impl Finder {
         let query = fold(self.query.text());
         let mut out = Vec::new();
         for (path, dirty) in &self.all {
-            let Some(text) = self.texts.get(path) else {
+            let Some(Some(text)) = self.texts.get(path) else {
                 continue;
             };
             for (n, line) in text.lines().enumerate() {
@@ -280,6 +280,12 @@ impl Finder {
             }
         }
         Outcome::None
+    }
+
+    /// Types `text` the terminal pasted into the query, all on one line.
+    pub fn paste(&mut self, text: &str) {
+        self.query.insert(&text.replace(['\n', '\r'], " "));
+        self.narrow();
     }
 
     /// Moves the selection `by` items, wrapping around the ends.
@@ -455,23 +461,16 @@ fn draw_line(c: &mut Canvas, x0: u16, y: u16, it: &Item, bg: ratatui::style::Col
     }
 }
 
-/// The text of each file under `root` that's small enough and not binary.
-fn read_all(root: &Path, paths: &[(String, bool)]) -> HashMap<String, String> {
-    paths
-        .iter()
-        .filter_map(|(p, _)| {
-            let full = root.join(p);
-            let len = std::fs::metadata(&full).ok()?.len();
-            if len > MAX_FILE {
-                return None;
-            }
-            let bytes = std::fs::read(&full).ok()?;
-            if bytes.contains(&0) {
-                return None;
-            }
-            Some((p.clone(), String::from_utf8(bytes).ok()?))
-        })
-        .collect()
+/// The text of each file under `root`, or none for one that's too big, binary or not text.
+fn read_all(root: &Path, paths: &[(String, bool)]) -> HashMap<String, Option<String>> {
+    let read = |p: &str| {
+        let full = root.join(p);
+        if std::fs::metadata(&full).ok()?.len() > MAX_FILE {
+            return None;
+        }
+        String::from_utf8(super::peek::read_text(&full, MAX_FILE)?).ok()
+    };
+    paths.iter().map(|(p, _)| (p.clone(), read(p))).collect()
 }
 
 #[cfg(test)]
@@ -590,5 +589,30 @@ mod tests {
         assert_eq!(how(f.key(ctrl('s'))), below);
         let right = Some(("b.rs".into(), How::Split { right: true }));
         assert_eq!(how(f.key(ctrl('v'))), right);
+    }
+
+    #[test]
+    fn a_pipe_is_neither_searched_nor_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.rs"), "two\n").unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(dir.path().join("pipe"))
+            .status();
+        assert!(made.unwrap().success());
+        let root = dir.path().to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // Reading a pipe with no writer waits forever, so this fails rather than hangs.
+        std::thread::spawn(move || {
+            let mut f = Finder::new(Pick::Grep, &root, paths(&["pipe", "a.rs"]));
+            typed(&mut f, "two");
+            let found = f.items.len();
+            let mut f = Finder::new(Pick::Files, &root, paths(&["pipe"]));
+            let area = Rect::new(0, 0, 100, 20);
+            let mut screen = ratatui::buffer::Buffer::empty(area);
+            f.draw(&mut Canvas::new(&mut screen, area), area, &[]);
+            tx.send(found).unwrap();
+        });
+        let found = rx.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(found, Ok(1));
     }
 }

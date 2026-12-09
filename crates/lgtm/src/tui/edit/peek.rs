@@ -14,6 +14,8 @@ use crate::tui::theme::{self, FG, PANEL, SEL};
 
 /// The most of a file read to show.
 const MAX_READ: u64 = 1 << 20;
+/// How much of a file's start tells whether it's binary.
+const SNIFF: u64 = 8 << 10;
 /// Files bigger than this show uncolored.
 const MAX_COLOR: usize = 256 << 10;
 /// How many files' texts are kept.
@@ -129,16 +131,31 @@ impl Peek {
 
 /// Up to `MAX_READ` bytes of the file at `path`, unless it's binary.
 fn read(path: &Path) -> Option<String> {
+    let bytes = read_text(path, MAX_READ)?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Up to `max` bytes of the file at `path`, unless it's binary by its start or isn't a
+/// regular file, like a pipe, which reading could wait on forever.
+pub(super) fn read_text(path: &Path, max: u64) -> Option<Vec<u8>> {
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_READ)
+    (&mut file)
+        .take(SNIFF.min(max))
         .read_to_end(&mut bytes)
         .ok()?;
     if bytes.contains(&0) {
         return None;
     }
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    let rest = max.saturating_sub(bytes.len() as u64);
+    file.take(rest).read_to_end(&mut bytes).ok()?;
+    if bytes.contains(&0) {
+        return None;
+    }
+    Some(bytes)
 }
 
 #[cfg(test)]

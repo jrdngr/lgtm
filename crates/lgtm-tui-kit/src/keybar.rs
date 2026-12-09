@@ -2,6 +2,7 @@
 
 use ratatui::layout::Rect;
 use ratatui::style::Color;
+use ratatui::text::Span;
 
 use crate::flow::{self, Piece};
 use crate::paint::Canvas;
@@ -76,10 +77,20 @@ pub fn prompt_at(c: &mut Canvas, y: u16, text: &str, cursor: usize, offers: &[St
     }
 }
 
-/// Puts `text` at (`x`, `y`) with a block on its char `cursor`, or past its end. Returns
-/// the column after both.
+/// Puts `text` at (`x`, `y`) with a block on its char `cursor`, or past its end, starting
+/// as far in as it takes to keep the block on screen. Returns the column after both.
 pub fn typed(c: &mut Canvas, x: u16, y: u16, text: &str, cursor: usize) -> u16 {
     let style = theme::fg(FG).bg(PANEL);
+    let room = c.area.right().saturating_sub(x) as usize;
+    let mut skip = 0;
+    while skip < cursor && width(text, skip, cursor + 1) > room {
+        skip += 1;
+    }
+    let text = text
+        .char_indices()
+        .nth(skip)
+        .map_or("", |(b, _)| &text[b..]);
+    let cursor = cursor - skip;
     let at = text
         .char_indices()
         .nth(cursor)
@@ -91,6 +102,13 @@ pub fn typed(c: &mut Canvas, x: u16, y: u16, text: &str, cursor: usize) -> u16 {
     let x = c.put(x, y, &under, theme::fg(PANEL).bg(ACCENT));
     let x = c.put(x, y, chars.as_str(), style);
     if rest.is_empty() { x } else { x + 1 }
+}
+
+/// The cells chars `from..to` of `text` take, a char past its end taking one.
+fn width(text: &str, from: usize, to: usize) -> usize {
+    let part: String = text.chars().skip(from).take(to - from).collect();
+    let past = (to - from).saturating_sub(part.chars().count());
+    Span::raw(part).width() + past
 }
 
 /// A box at the bottom left of `area` listing `items`' keys beside what they do.
@@ -129,8 +147,11 @@ fn boxed(c: &mut Canvas, area: Rect, items: &[(&str, &str)], sel: Option<usize>)
     let rule = "─".repeat(w.saturating_sub(2) as usize);
     c.put(x0, y0, &format!("╭{rule}╮"), border);
     c.put(x0, y0 + h - 1, &format!("╰{rule}╯"), border);
-    for (i, (k, l)) in items.iter().enumerate().take(h.saturating_sub(2) as usize) {
-        let y = y0 + 1 + i as u16;
+    // The rows scroll to keep the picked item in view.
+    let rows = h.saturating_sub(2) as usize;
+    let skip = sel.map_or(0, |s| (s + 1).saturating_sub(rows));
+    for (i, (k, l)) in items.iter().enumerate().skip(skip).take(rows) {
+        let y = y0 + 1 + (i - skip) as u16;
         let bg = if sel == Some(i) { SEL } else { PANEL };
         c.fill(x0 + 1, y, w.saturating_sub(2), bg);
         c.put(x0 + 2, y, k, theme::bold(ACCENT).bg(bg));
@@ -150,4 +171,40 @@ pub fn menu_picked(c: &mut Canvas, area: Rect, items: &[(String, &str)], sel: Op
     }
     let items: Vec<(&str, &str)> = items.iter().map(|(k, l)| (k.as_str(), *l)).collect();
     boxed(c, area, &items, sel);
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::buffer::Buffer;
+
+    use super::*;
+
+    fn row(screen: &Buffer, y: u16) -> String {
+        (0..screen.area.width)
+            .map(|x| screen[(x, y)].symbol())
+            .collect()
+    }
+
+    #[test]
+    fn a_menu_scrolls_to_keep_the_picked_item_in_view() {
+        let area = Rect::new(0, 0, 12, 4);
+        let items: Vec<(String, &str)> = (0..5).map(|i| (format!("c{i}"), "x")).collect();
+        let mut screen = Buffer::empty(area);
+        menu_picked(&mut Canvas::new(&mut screen, area), area, &items, Some(3));
+        assert_eq!(row(&screen, 1), "│ c2  x  │  ");
+        assert_eq!(row(&screen, 2), "│ c3  x  │  ");
+        assert_eq!(screen[(1, 2)].bg, SEL);
+    }
+
+    #[test]
+    fn a_line_longer_than_the_screen_shows_the_part_around_its_cursor() {
+        let area = Rect::new(0, 0, 8, 1);
+        let mut screen = Buffer::empty(area);
+        let x = typed(&mut Canvas::new(&mut screen, area), 1, 0, "abcdefghij", 10);
+        assert_eq!((row(&screen, 0), x), (" efghij ".into(), 8));
+        let mut screen = Buffer::empty(area);
+        typed(&mut Canvas::new(&mut screen, area), 1, 0, "abcdefghij", 2);
+        assert_eq!(row(&screen, 0), " abcdefg");
+        assert_eq!(screen[(3, 0)].bg, ACCENT);
+    }
 }

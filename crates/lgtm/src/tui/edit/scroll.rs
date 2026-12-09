@@ -376,4 +376,12 @@ pub(super) mod tests {
         );
         assert_eq!(press(&mut e, "<esc>j"), (22, 30));
     }
+
+    #[test]
+    fn esc_on_a_search_brings_back_the_view_it_started_from() {
+        let (_d, mut e) = editor(200);
+        assert_eq!(press(&mut e, "100ggzb"), (85, 99));
+        assert_eq!(press(&mut e, "/x150"), (141, 150));
+        assert_eq!(press(&mut e, "<esc>"), (85, 99));
+    }
 }

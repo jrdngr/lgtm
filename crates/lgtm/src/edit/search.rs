@@ -4,13 +4,21 @@ use regex::{Regex, RegexBuilder};
 
 use super::buffer::Buffer;
 
-/// `pattern` as a regex: `^` and `$` match at each line's ends, and case only matters when
-/// it has a capital.
-pub fn regex(pattern: &str) -> Result<Regex, regex::Error> {
+/// `pattern` as a regex for `b`: `^` and `$` match at each line's ends, `\r\n` ones too
+/// when `b`'s lines end that way, and case only matters when it has a capital.
+pub fn regex(b: &Buffer, pattern: &str) -> Result<Regex, regex::Error> {
     RegexBuilder::new(pattern)
         .case_insensitive(!pattern.chars().any(char::is_uppercase))
         .multi_line(true)
+        .crlf(crlf(b))
         .build()
+}
+
+/// Whether `b`'s first line ends in `\r\n`.
+fn crlf(b: &Buffer) -> bool {
+    let line = b.text.line(0);
+    let n = line.len_chars();
+    n >= 2 && line.char(n - 2) == '\r' && line.char(n - 1) == '\n'
 }
 
 /// A match, in chars, `to` past its end.
@@ -109,7 +117,7 @@ mod tests {
 
     fn at(start: &str, pattern: &str, forward: bool) -> Option<(usize, usize, bool)> {
         let b = buffer(start);
-        let re = regex(pattern).unwrap();
+        let re = regex(&b, pattern).unwrap();
         find(&b, &re, (b.sel.from(), b.sel.to()), forward).map(|f| (f.from, f.to, f.wrapped))
     }
 
@@ -125,6 +133,9 @@ mod tests {
     #[test]
     fn patterns_match_lines_ends_and_case_only_with_a_capital() {
         assert_eq!(at("[x]\nfoo\nbar\n", "^bar$", true), Some((6, 9, false)));
+        // In a file with `\r\n` line ends, `$` matches before them and `.` doesn't match `\r`.
+        assert_eq!(at("[x]\r\nfoo\r\n", "^foo$", true), Some((3, 6, false)));
+        assert_eq!(at("[x]\r\nfo\r\n", "o.", true), None);
         assert_eq!(at("[x] FOO", "foo", true), Some((2, 5, false)));
         assert_eq!(at("[x] FOO Foo", "Foo", true), Some((6, 9, false)));
         // A match that's empty, like `x*` between chars, is skipped for one with chars.
