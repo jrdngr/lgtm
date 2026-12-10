@@ -276,6 +276,7 @@ fn initialize(lang: &Lang, root: &Path) -> Value {
                 "workspaceFolders": true,
                 "applyEdit": true,
                 "workspaceEdit": {"documentChanges": true},
+                "didChangeWatchedFiles": {"dynamicRegistration": true},
             },
             "textDocument": {
                 "synchronization": {"didSave": true},

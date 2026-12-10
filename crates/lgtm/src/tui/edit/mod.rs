@@ -345,10 +345,10 @@ impl Editor {
         self.sidebar.decor = decor;
     }
 
-    /// Takes the files just written, for the sidebar's heat.
-    /// Takes files written outside: heat for them, and whether the file list needs reading
-    /// again because files came or went.
+    /// Takes files written outside: heat for them, word to the language servers, and whether
+    /// the file list needs reading again because files came or went.
     pub fn written(&mut self, paths: &[String]) -> bool {
+        self.servers.lsp.files_changed(paths);
         self.sidebar.heat.written(paths);
         self.sidebar.stale(paths)
     }

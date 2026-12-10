@@ -10,6 +10,7 @@ mod rpc;
 mod server;
 pub mod signature;
 pub mod uri;
+mod watched;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -136,6 +137,8 @@ pub struct Lsp {
     rx: Receiver<(usize, Incoming)>,
     events: Vec<Event>,
     next_ticket: u64,
+    /// Files told to the servers as on disk, so the next change to one isn't a new file.
+    on_disk: HashSet<PathBuf>,
 }
 
 impl Lsp {
@@ -154,6 +157,7 @@ impl Lsp {
             rx,
             events: vec![],
             next_ticket: 1,
+            on_disk: HashSet::new(),
         }
     }
 
