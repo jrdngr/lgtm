@@ -17,7 +17,7 @@ pub struct SigHelp {
     found: Signatures,
     /// The one shown.
     shown: usize,
-    /// Where it's drawn over: the cursor when it first showed.
+    /// Where it lines up: the cursor when it first showed.
     at: usize,
 }
 
@@ -114,8 +114,17 @@ impl Editor {
         let Some(s) = self.signature.as_ref() else {
             return;
         };
-        let Some((cx, cy)) = self.cell_of(s.at) else {
+        let Some(head) = self.current().map(|b| b.sel.head) else {
             return;
+        };
+        let Some(cursor) = self.cell_of(head) else {
+            return;
+        };
+        // Lined up with where it first showed while that's on the cursor's row and not past
+        // it, so it never covers the row being typed on.
+        let (cx, cy) = match self.cell_of(s.at) {
+            Some(a) if s.at <= head && a.1 == cursor.1 => a,
+            _ => cursor,
         };
         let most = HOVER_WIDTH.min(body.width);
         if most < 12 {
@@ -262,6 +271,29 @@ mod tests {
         assert_eq!(shown(&e), None);
         e.signatures(found(1, None));
         assert_eq!(shown(&e), None);
+    }
+
+    #[test]
+    fn it_stays_off_the_cursors_row_after_backspacing_up_a_row() {
+        use ratatui::buffer::Buffer as Screen;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "\n\n\n\nf(\nab\ncd\n\n").unwrap();
+        let mut e = Editor::new(dir.path());
+        e.open("a.txt", 1).unwrap();
+        e.files = false;
+        for key in crate::edit::spec::keys("jjjjjA") {
+            e.key(key);
+        }
+        e.signatures(found(1, None));
+        for key in crate::edit::spec::keys("<bs><bs><bs>") {
+            e.key(key);
+        }
+        assert_eq!(e.open[e.cur].buf.text.to_string(), "\n\n\n\nf(\ncd\n\n");
+        let area = Rect::new(0, 0, 40, 9);
+        let mut screen = Screen::empty(area);
+        e.draw(&mut Canvas::new(&mut screen, area), area);
+        let row: String = (0..area.width).map(|x| screen[(x, 4)].symbol()).collect();
+        assert!(row.trim_end().ends_with("f("), "{row:?}");
     }
 
     #[test]
