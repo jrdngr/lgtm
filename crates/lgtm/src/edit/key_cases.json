@@ -186,7 +186,9 @@
     ["[a]b", "i(<esc>", "([a]b"],
     ["s = \"ab[c]", "a\"<esc>", "s = \"ab[c\"]"],
     ["[a]bc\"", "i\"<esc>", "\"[a]bc\""],
-    ["s = \"a\\\"[b]", "a \"<esc>", "s = \"a\\\"[b \"]"]
+    ["s = \"a\\\"[b]", "a \"<esc>", "s = \"a\\\"[b \"]"],
+    ["[e]num E\nx", "A {<ret>A,<esc>", "enum E {\n    A,[\n]}\nx"],
+    ["[e]num E\nx", "A {<ret>A,<esc>oB,<esc>", "enum E {\n    A,\n    B,[\n]}\nx"]
   ],
   "a closer at a line's start lines up with its opener": [
     ["if x {\n        [a]", "I}<esc>", "if x {\n}[a]"]

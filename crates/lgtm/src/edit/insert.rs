@@ -16,6 +16,9 @@ use super::pairs::{self, Typed};
 /// Which way a selection lies from its gap while edits there move its anchor along.
 pub struct Held {
     after: bool,
+    /// The selection is only its gap, so it stays that: text the edits put after the gap,
+    /// such as a paired closer, isn't taken in.
+    gap: bool,
 }
 
 /// Keeps the selection's anchor moving with the edits at its gap, until `release`.
@@ -23,6 +26,7 @@ pub fn hold(b: &mut Buffer) -> Held {
     b.extra.push(Sel::point(b.sel.anchor));
     Held {
         after: b.sel.head > b.sel.anchor,
+        gap: b.sel.head == b.sel.anchor,
     }
 }
 
@@ -37,7 +41,7 @@ impl Held {
         } else {
             anchor >= head
         };
-        b.sel = if keep && kept {
+        b.sel = if keep && kept && !self.gap {
             Sel::new(anchor, head)
         } else {
             Sel::point(head)
