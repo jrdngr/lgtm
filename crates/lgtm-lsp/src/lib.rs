@@ -131,8 +131,8 @@ pub struct Lsp {
     servers: Vec<Option<Server>>,
     docs: HashMap<PathBuf, Doc>,
     diagnostics: HashMap<PathBuf, Vec<Diagnostic>>,
-    /// Languages and folders whose server failed, not started again.
-    failed: HashSet<(String, PathBuf)>,
+    /// Languages and folders whose server failed, not started again, and why.
+    failed: HashMap<(String, PathBuf), String>,
     tx: Sender<(usize, Incoming)>,
     rx: Receiver<(usize, Incoming)>,
     events: Vec<Event>,
@@ -152,7 +152,7 @@ impl Lsp {
             servers: vec![],
             docs: HashMap::new(),
             diagnostics: HashMap::new(),
-            failed: HashSet::new(),
+            failed: HashMap::new(),
             tx,
             rx,
             events: vec![],
@@ -233,6 +233,18 @@ impl Lsp {
     /// Whether a server is keeping the file.
     pub fn has(&self, path: &Path) -> bool {
         self.docs.contains_key(path)
+    }
+
+    /// Why no server keeps the file: its server failed, or none is for its language.
+    pub fn why_none(&self, path: &Path) -> String {
+        let Some(lang) = self.config.lang_of(path) else {
+            return "no language server".into();
+        };
+        let root = config::root_for(lang, path, &self.top);
+        self.failed
+            .get(&(lang.name.clone(), root))
+            .cloned()
+            .unwrap_or_else(|| format!("no {} language server", lang.name))
     }
 
     pub fn diagnostics(&self, path: &Path) -> &[Diagnostic] {
@@ -448,7 +460,7 @@ impl Lsp {
             return found;
         }
         let key = (lang.name.clone(), root.clone());
-        if self.failed.contains(&key) {
+        if self.failed.contains_key(&key) {
             return None;
         }
         let n = self.servers.len();
@@ -459,9 +471,9 @@ impl Lsp {
                 Some(n)
             }
             Err(e) => {
-                self.failed.insert(key);
-                self.events
-                    .push(Event::Notice(format!("couldn't start {}: {e}", lang.name)));
+                let why = format!("couldn't start {}: {e}", lang.name);
+                self.failed.insert(key, why.clone());
+                self.events.push(Event::Notice(why));
                 None
             }
         }
@@ -515,10 +527,11 @@ impl Lsp {
         let Some(s) = self.servers.get_mut(n).and_then(Option::take) else {
             return;
         };
-        self.failed.insert((s.lang.clone(), s.root.clone()));
         let why = s.client.last_error().unwrap_or_else(|| "exited".into());
-        self.events
-            .push(Event::Notice(format!("{} stopped: {why}", s.name)));
+        let why = format!("{} stopped: {why}", s.name);
+        self.failed
+            .insert((s.lang.clone(), s.root.clone()), why.clone());
+        self.events.push(Event::Notice(why));
         let gone: Vec<PathBuf> = self
             .docs
             .iter()
@@ -531,5 +544,31 @@ impl Lsp {
                 self.events.push(Event::Diagnostics(p));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_that_dies_at_start_is_why_its_files_have_none() {
+        let config =
+            Config::parse("[rust]\ncommand = \"echo 'error: no rust-analyzer' >&2; exit 1\"")
+                .unwrap();
+        let top = std::env::temp_dir();
+        let file = top.join("lsp-dies.rs");
+        let mut lsp = Lsp::new(config, &top, "/bin/sh");
+        assert_eq!(lsp.why_none(&file), "no rust language server");
+
+        lsp.open(&file, &Rope::from_str("fn main() {}"), 1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while lsp.has(&file) && std::time::Instant::now() < deadline {
+            lsp.poll();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!lsp.has(&file));
+        assert_eq!(lsp.why_none(&file), "rust stopped: error: no rust-analyzer");
+        assert_eq!(lsp.why_none(&top.join("a.txt")), "no language server");
     }
 }

@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -21,6 +22,9 @@ pub enum Incoming {
 
 /// How many of a server's last stderr lines are kept, to say why it stopped.
 const STDERR_LINES: usize = 20;
+
+/// How long a closed server's stderr is waited on.
+const STDERR_WAIT: Duration = Duration::from_secs(1);
 
 pub struct Client {
     child: Child,
@@ -66,18 +70,9 @@ impl Client {
             }
         });
 
-        std::thread::spawn(move || {
-            let mut input = BufReader::new(stdout);
-            while let Ok(Some(msg)) = rpc::read(&mut input) {
-                if events.send((n, Incoming::Message(msg))).is_err() {
-                    return;
-                }
-            }
-            let _ = events.send((n, Incoming::Closed));
-        });
-
         let lines = Arc::new(Mutex::new(VecDeque::new()));
         let kept = lines.clone();
+        let (stderr_done, stderr_closed) = mpsc::channel::<()>();
         std::thread::spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                 let mut kept = kept.lock().unwrap();
@@ -86,6 +81,20 @@ impl Client {
                 }
                 kept.push_back(line);
             }
+            let _ = stderr_done.send(());
+        });
+
+        // Closed waits a moment for stderr's last lines, which say why. A child the server
+        // left running can hold stderr open.
+        std::thread::spawn(move || {
+            let mut input = BufReader::new(stdout);
+            while let Ok(Some(msg)) = rpc::read(&mut input) {
+                if events.send((n, Incoming::Message(msg))).is_err() {
+                    return;
+                }
+            }
+            let _ = stderr_closed.recv_timeout(STDERR_WAIT);
+            let _ = events.send((n, Incoming::Closed));
         });
 
         Ok(Self {

@@ -210,7 +210,7 @@ impl Editor {
             _ => {}
         }
         if !self.servers.lsp.has(&o.real) {
-            self.notice = Some("no language server".into());
+            self.notice = Some(self.servers.lsp.why_none(&o.real));
             return;
         }
         let at = At {
