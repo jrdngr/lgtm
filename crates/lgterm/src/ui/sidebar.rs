@@ -312,7 +312,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// A row's name, or the field renaming it.
+    /// A row's name, or the field renaming it. A name wider than the field shows its end,
+    /// where the cursor is.
     pub(super) fn row_label(
         &self,
         target: Target,
@@ -323,12 +324,23 @@ impl Workspace {
             Some(r) => div()
                 .flex_1()
                 .min_w_0()
+                .overflow_hidden()
                 .flex()
+                .justify_end()
                 .items_center()
                 .track_focus(&r.focus)
                 .on_key_down(cx.listener(Self::rename_key))
-                .child(SharedString::from(r.text.clone()))
-                .child(div().w(px(1.5)).h(theme::ui(15.)).bg(rgb(theme::FOCUS)))
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .whitespace_nowrap()
+                        .child(SharedString::from(r.text.clone()))
+                        .child(div().w(px(1.5)).h(theme::ui(15.)).bg(rgb(theme::FOCUS))),
+                )
+                // Takes the room a short name leaves, so it stays on the left.
+                .child(div().flex_1())
                 .into_any_element(),
             None => div()
                 .flex_1()
