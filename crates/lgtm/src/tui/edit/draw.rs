@@ -14,7 +14,7 @@ use crate::edit::gutter::{self, Mark};
 use crate::edit::keymap::{self, Pick};
 use crate::edit::keys::Mode;
 use crate::edit::pairs;
-use crate::edit::wrap::{place, row_starts};
+use crate::edit::wrap::{column, place, row_starts};
 use crate::tui::flow::Piece;
 use crate::tui::keybar::Hint;
 use crate::tui::paint::Canvas;
@@ -487,8 +487,15 @@ fn draw_wrapped(
     width: usize,
     starts: &[usize],
 ) -> usize {
+    let start = b.line_start(line);
+    let text = b.slice(start, b.line_end(line));
+    let eol = column(b, start + text.trim_end_matches('\r').chars().count());
     paint_line(c, b, mode, line, segs, |col| {
-        let (row, x) = place(starts, col);
+        let (row, mut x) = place(starts, col);
+        // The end of a full last row shows on its last cell.
+        if col == eol && x == width && row + 1 == starts.len() {
+            x = width.saturating_sub(1);
+        }
         (row < starts.len() && x < width).then(|| (x0 + x as u16, y + row as u16))
     })
 }

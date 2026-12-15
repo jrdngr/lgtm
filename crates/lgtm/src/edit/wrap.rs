@@ -43,8 +43,8 @@ pub fn row_starts(b: &Buffer, line: usize, width: usize) -> Vec<usize> {
 }
 
 /// The columns the rows of `text` start at, wrapped at `width` columns: after the last space
-/// that fits, or mid-word when a word is wider than the row. A full last row gets one after
-/// it, for the cursor at the line's end.
+/// that fits, or mid-word when a word is wider than the row. The line's end never starts a row
+/// of its own.
 pub fn wrap_starts(text: &str, width: usize) -> Vec<usize> {
     let width = width.max(1);
     let mut starts = vec![0];
@@ -65,10 +65,6 @@ pub fn wrap_starts(text: &str, width: usize) -> Vec<usize> {
             after_space = Some(col);
         }
     }
-    let last = *starts.last().unwrap_or(&0);
-    if col - last >= width {
-        starts.push(col);
-    }
     starts
 }
 
@@ -82,8 +78,9 @@ mod tests {
         assert_eq!(wrap_starts("ab cdefghij", 5), [0, 3, 8]);
         // Spaces hang past the edge rather than start a row.
         assert_eq!(wrap_starts("abcd  efg", 4), [0, 6]);
-        // A full last row leaves a row for the cursor at the end.
-        assert_eq!(wrap_starts("abcd", 4), [0, 4]);
+        // A full last row gets no row after it for the line's end.
+        assert_eq!(wrap_starts("abcd", 4), [0]);
+        assert_eq!(wrap_starts("abcd ef", 4), [0, 5]);
         assert_eq!(wrap_starts("", 4), [0]);
     }
 }
