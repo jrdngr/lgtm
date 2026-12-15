@@ -10,6 +10,7 @@ mod layouts;
 pub mod legacy;
 mod moves;
 mod owners;
+mod screens;
 pub mod tree;
 
 use std::collections::{BTreeMap, HashSet};
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 pub use ids::{GroupId, LayoutId, SlotId, SpaceId, SplitId, Tab, TermId};
 pub use moves::{Side, WindowDrop};
+pub use screens::screens_key;
 pub use tree::{Axis, Dir, Keyed, Rect, Spot, Tree};
 
 /// How many space colors there are.
@@ -210,6 +212,9 @@ pub struct Model {
     /// Tabs' names.
     #[serde(default)]
     names: BTreeMap<TermId, String>,
+    /// The layout last shown on each set of displays, by [`screens_key`].
+    #[serde(default)]
+    screens: BTreeMap<String, LayoutId>,
 }
 
 impl Model {
@@ -224,6 +229,7 @@ impl Model {
             next_term: 0,
             openers: BTreeMap::new(),
             names: BTreeMap::new(),
+            screens: BTreeMap::new(),
         };
         let (space, term) = model.make_space();
         let slot = Slot {

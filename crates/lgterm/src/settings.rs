@@ -19,6 +19,8 @@ pub struct Settings {
     pub sound: bool,
     pub restore: bool,
     pub resume: bool,
+    /// Each set of displays gets back the layout last shown on it.
+    pub layout_per_screens: bool,
     pub font_size: f32,
     pub fonts: Fonts,
     /// The command that starts Claude Code, like the alias `cc`.
@@ -36,6 +38,7 @@ impl Default for Settings {
             sound: false,
             restore: true,
             resume: true,
+            layout_per_screens: true,
             font_size: theme::DEFAULT_FONT_SIZE,
             fonts: Fonts::System,
             claude_command: "claude".into(),

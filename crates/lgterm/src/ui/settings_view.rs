@@ -26,6 +26,7 @@ const ATTENTION: &[Toggle] = &[
 const SESSIONS: &[Toggle] = &[
     ("Restore layouts on launch", |s| &mut s.restore),
     ("Resume agent sessions", |s| &mut s.resume),
+    ("Layout per display setup", |s| &mut s.layout_per_screens),
 ];
 
 impl Workspace {

@@ -22,6 +22,7 @@ mod palette;
 mod panes;
 mod rename;
 mod restore;
+mod screens;
 mod select;
 mod settings_commands;
 mod settings_view;
@@ -97,6 +98,7 @@ pub struct Workspace {
     dirty: bool,
     /// The state last written to disk.
     saved: Option<Vec<u8>>,
+    screens: screens::Screens,
     update: update::Update,
     _server: Option<ipc::Server>,
 }
@@ -142,6 +144,7 @@ impl Workspace {
             spinning: Cell::new(false),
             dirty: false,
             saved: None,
+            screens: Default::default(),
             update: update::Update::new(),
             _server: None,
         };
@@ -155,6 +158,7 @@ impl Workspace {
         this.focus_current(window, cx);
         this.start_timers(window, cx);
         this.start_saving(window, cx);
+        this.watch_screens(window, cx);
         this.keep_running_on_close(window, cx);
         // A modifier let go in another app never reaches this window.
         cx.observe_window_activation(window, |w, window, cx| {

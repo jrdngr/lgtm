@@ -63,6 +63,7 @@ impl From<OldModel> for Model {
             next_term: 0,
             openers: Default::default(),
             names: Default::default(),
+            screens: Default::default(),
         }
     }
 }
