@@ -8,6 +8,7 @@ mod frame;
 mod github;
 mod heat;
 mod help;
+mod inbox;
 mod issues;
 pub mod load;
 mod mention;
@@ -117,6 +118,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
         return plain::run(root, file, matches!(start, Start::Issues));
     };
     let (tx, rx) = mpsc::channel();
+    let inbox = inbox::listen(&root, tx.clone());
     let shown = open_review::folder(&root).and_then(|f| open_review::Mine::start(&f).ok());
     let loader = match Loader::new(Repo::open(&root), tx) {
         Ok(l) => l,
@@ -137,6 +139,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
         root,
         loader,
         _watcher: watcher,
+        _inbox: inbox,
         shown,
         snapshots,
         version: store.as_ref().and_then(|s| s.data_version().ok()),
@@ -248,6 +251,7 @@ struct App {
     root: PathBuf,
     loader: Loader,
     _watcher: Option<notify::RecommendedWatcher>,
+    _inbox: Option<inbox::Inbox>,
     /// Where `lgtm agent review` learns which review this app shows.
     shown: Option<open_review::Mine>,
     /// Whether the watcher snapshots edits, while the review shows the working copy.
@@ -349,6 +353,20 @@ impl App {
         }
         self.screen = Screen::Editor;
         self.editor_back = Some(Screen::Review);
+    }
+
+    /// Shows `name` at `line` in the editor, from whatever screen is up.
+    fn open_file(&mut self, name: &str, line: u32) {
+        if let Err(e) = self.buffers.open(name, line) {
+            self.buffers.notice = Some(format!("couldn't open {name}: {e}"));
+            return;
+        }
+        self.help = None;
+        self.drawer.close();
+        if self.screen != Screen::Editor {
+            self.editor_back = Some(self.screen);
+            self.screen = Screen::Editor;
+        }
     }
 
     /// Goes to the review from the editor, on `path`'s `line`, opening the working copy's
@@ -546,6 +564,7 @@ impl App {
                     Err(e) => self.drawer.notice = Some(format!("{e:#}")),
                 }
             }
+            Msg::Open { name, line } => self.open_file(&name, line),
             Msg::WorkspaceName(name) => {
                 self.buffers.workspace = (name != "default").then_some(name);
             }

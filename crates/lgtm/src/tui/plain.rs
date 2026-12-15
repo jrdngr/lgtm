@@ -19,6 +19,7 @@ use lgtm_tui_kit::mode::Mode;
 /// issues screen over it when `issues`.
 pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
     let (tx, rx) = mpsc::channel();
+    let _inbox = super::inbox::listen(&root, tx.clone());
     let mut e = edit::Editor::new(&root);
     e.modes = vec![Mode::Issues];
     let mut pane = issues.then(|| Pane::new(&root));
@@ -158,6 +159,10 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                     Msg::Files(l) => e.set_files(l),
                     Msg::Base { name, text } => e.set_base(&name, text),
                     Msg::Decor(decor) => e.set_decor(decor),
+                    Msg::Open { name, line } => match e.open(&name, line) {
+                        Ok(()) => (on_issues, help) = (false, None),
+                        Err(err) => e.notice = Some(format!("couldn't open {name}: {err}")),
+                    },
                     _ => {}
                 }
             }

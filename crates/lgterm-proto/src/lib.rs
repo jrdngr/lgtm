@@ -133,8 +133,22 @@ pub fn here() -> Option<(TermId, PathBuf)> {
     Some((term, PathBuf::from(var(SOCKET_ENV)?)))
 }
 
+/// A file and line for the `lgtm` in a terminal to show, sent to its [`editor_socket`] as one
+/// JSON line, answered with a [`Reply`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OpenFile {
+    pub path: PathBuf,
+    pub line: u32,
+}
+
+/// Where the `lgtm` in terminal `term` takes files to open, beside the app's `socket`.
+pub fn editor_socket(socket: &Path, term: TermId) -> PathBuf {
+    let stem = socket.file_stem().unwrap_or_default().to_string_lossy();
+    socket.with_file_name(format!("{stem}-{term}-lgtm.sock"))
+}
+
 /// Sends a request to the app at `path` and waits up to `timeout` for the reply.
-pub fn call(path: &Path, request: &Request, timeout: Option<Duration>) -> Result<Reply> {
+pub fn call(path: &Path, request: &impl Serialize, timeout: Option<Duration>) -> Result<Reply> {
     let mut stream = UnixStream::connect(path).context("lgterm isn't running")?;
     stream.set_read_timeout(timeout)?;
     let mut out = serde_json::to_vec(request)?;
@@ -155,6 +169,12 @@ mod tests {
         assert_eq!(TermId::parse("7"), Some(TermId(7)));
         assert_eq!(TermId::parse("x"), None);
         assert_eq!(TermId(3).to_string(), "t3");
+    }
+
+    #[test]
+    fn editor_sockets_sit_beside_the_app_socket() {
+        let at = editor_socket(Path::new("/tmp/lgterm-42.sock"), TermId(7));
+        assert_eq!(at, Path::new("/tmp/lgterm-42-t7-lgtm.sock"));
     }
 
     #[test]

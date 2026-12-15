@@ -11,6 +11,7 @@ mod expand;
 mod folded;
 mod groups;
 mod layout_box;
+mod lgtm_pane;
 mod list_drop;
 mod marks;
 mod menu;
@@ -345,13 +346,16 @@ impl Workspace {
                 if !path.is_file() {
                     return;
                 }
+                let line = line.unwrap_or(1);
+                if let Some(lgtm) = self.lgtm_beside(term, &cwd, &path, line) {
+                    self.model.focus_term(lgtm);
+                    self.focus_current(window, cx);
+                    return;
+                }
                 // Through the interactive shell, which puts ~/.local/bin on the PATH when
                 // only the user's .zshrc does.
                 let shell = std::env::var("SHELL").unwrap_or_default();
-                let args = [
-                    "--split".to_owned(),
-                    format!("{}:{}", path.display(), line.unwrap_or(1)),
-                ];
+                let args = ["--split".to_owned(), format!("{}:{line}", path.display())];
                 let argv = crate::agents::launch::argv("lgtm", &args, &shell);
                 let from = Some(Tab::Term(term));
                 let _ = self.open(from, Place::Right, Some(cwd), &argv, true, window, cx);
