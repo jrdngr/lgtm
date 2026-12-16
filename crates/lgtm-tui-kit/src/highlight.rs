@@ -1,5 +1,6 @@
 //! Syntax colors for diff rows, from highlighting each side's whole file.
 
+use lgtm_core::syntax::objects::{Object, start_lines};
 use lgtm_core::syntax::{self, HIGHLIGHT_NAMES, Items, Segment};
 use ratatui::style::Color;
 
@@ -14,6 +15,28 @@ pub struct Sides {
     /// Where each line's syntax item steps to, on each side.
     pub old_items: Items,
     pub new_items: Items,
+    /// The lines functions and types start on, on each side.
+    pub old_starts: Starts,
+    pub new_starts: Starts,
+}
+
+/// The lines from 0 that a side's functions and types start on, first to last.
+#[derive(Default)]
+pub struct Starts {
+    pub functions: Vec<u32>,
+    pub types: Vec<u32>,
+}
+
+impl Starts {
+    fn of(path: &str, text: Option<&str>) -> Self {
+        let Some(text) = text else {
+            return Self::default();
+        };
+        Self {
+            functions: start_lines(path, text, Object::Function),
+            types: start_lines(path, text, Object::Type),
+        }
+    }
 }
 
 impl Sides {
@@ -25,6 +48,8 @@ impl Sides {
             new: side(new),
             old_items: items(old),
             new_items: items(new),
+            old_starts: Starts::of(path, old),
+            new_starts: Starts::of(path, new),
         }
     }
 }

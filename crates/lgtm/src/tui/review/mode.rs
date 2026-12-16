@@ -10,12 +10,17 @@ impl Review {
         if self.mode_menu {
             return lgtm_tui_kit::mode::menu(super::MODES);
         }
+        if self.prefix.is_some() {
+            return self.prefix_menu();
+        }
         if !self.space {
             return vec![];
         }
         [
             ("f", "files"),
             ("b", "file list"),
+            ("e", "focus file list"),
+            ("r", "hide reviewed"),
             ("/", "search"),
             ("w", "wrap"),
             ("j", "revisions"),

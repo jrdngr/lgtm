@@ -11,6 +11,7 @@ mod list;
 mod marking;
 pub mod marks;
 mod mode;
+mod prefix;
 mod range;
 mod reload;
 mod resolve;
@@ -141,6 +142,8 @@ pub struct Review {
     space: bool,
     /// Whether `space m` waits for a mode's key.
     mode_menu: bool,
+    /// A first key, like `g` or `]`, waiting for its second.
+    prefix: Option<char>,
     /// Where a `C-w <` or `C-w >` divider move stands.
     divider: crate::tui::width::Divider,
     /// Files with edits the editor hasn't saved.
@@ -166,11 +169,15 @@ pub fn help_groups() -> Vec<Group> {
             &[
                 ("j k", "line"),
                 ("C-d C-u", "half page"),
-                ("g G", "top, bottom"),
-                ("n N", "next, previous file"),
+                ("gg ge", "top, bottom"),
+                ("n N  gn gp", "next, previous file"),
                 ("m M", "next, previous syntax item"),
-                ("] [", "next, previous comment"),
+                ("]f [f", "next, previous function"),
+                ("]t [t", "next, previous type"),
+                ("]c [c", "next, previous comment"),
                 ("h l", "scroll left, right"),
+                ("zz zt zb", "center, top, bottom"),
+                ("zj zk", "scroll down, up"),
                 ("C-o", "back"),
             ],
         ),
@@ -180,14 +187,14 @@ pub fn help_groups() -> Vec<Group> {
                 ("r f", "review, flag file or folder"),
                 ("R F", "review, flag hunk"),
                 ("u U", "undo, redo"),
-                ("z", "hide reviewed files"),
+                ("space r", "hide reviewed files"),
             ],
         ),
         Group::new(
             "Select",
             &[
-                ("J K", "lines"),
-                ("e E", "grow, shrink: hunk, file, review"),
+                ("J K  x", "lines"),
+                ("e E  A-o A-i", "grow, shrink: hunk, file, review"),
                 ("v", "text"),
                 ("/", "search"),
             ],
@@ -207,7 +214,7 @@ pub fn help_groups() -> Vec<Group> {
         Group::new(
             "Files",
             &[
-                ("Tab", "file list"),
+                ("Tab  space e", "file list"),
                 ("Enter", "fold file, open folder"),
                 ("C-w < >", "file list width"),
                 ("t", "side by side"),
@@ -300,6 +307,7 @@ impl Review {
             pulling: None,
             space: false,
             mode_menu: false,
+            prefix: None,
             divider: Default::default(),
             unsaved: HashSet::new(),
             goto: None,
@@ -569,6 +577,7 @@ impl Review {
     fn handle_key(&mut self, key: KeyEvent, mut store: Option<&mut Store>) -> Outcome {
         let half = (self.height / 2).max(1) as isize;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         self.notice = None;
         self.pinned = false;
         self.snap = None;
@@ -577,6 +586,10 @@ impl Review {
         }
         if self.typing() {
             self.input_key(key, store.as_deref());
+            return Outcome::None;
+        }
+        if let Some(p) = self.prefix.take() {
+            self.prefix_key(p, key);
             return Outcome::None;
         }
         if std::mem::take(&mut self.mode_menu) {
@@ -600,6 +613,15 @@ impl Review {
                 KeyCode::Char('/') => Outcome::Pick(Pick::Grep),
                 KeyCode::Char('j') => Outcome::Revisions,
                 KeyCode::Char('a') => self.send_to_agent(),
+                KeyCode::Char('e') => {
+                    self.show_list = true;
+                    self.set_in_list(true);
+                    Outcome::None
+                }
+                KeyCode::Char('r') => {
+                    self.toggle_group();
+                    Outcome::None
+                }
                 KeyCode::Char('m') => {
                     self.mode_menu = true;
                     Outcome::None
@@ -621,16 +643,25 @@ impl Review {
             self.select_key(key);
             return Outcome::None;
         }
+        if let KeyCode::Char(c) = key.code
+            && !ctrl
+            && !alt
+            && Self::is_prefix(c)
+        {
+            self.prefix = Some(c);
+            return Outcome::None;
+        }
         if let Some(step) = crate::tui::side::files_step(&mut self.divider, &key) {
             if let Some(step) = step.filter(|_| self.list_area.width > 0) {
                 self.list_width = Some(width::moved(self.list_area.width, step, LIST_MIN));
             }
             return Outcome::None;
         }
-        if !matches!(key.code, KeyCode::Char('J' | 'K' | 'c' | 'e' | 'E')) {
+        let grows = alt && matches!(key.code, KeyCode::Char('o' | 'i'));
+        if !grows && !matches!(key.code, KeyCode::Char('J' | 'K' | 'c' | 'e' | 'E' | 'x')) {
             self.anchor = None;
         }
-        if !matches!(key.code, KeyCode::Char('c' | 'e' | 'E')) {
+        if !grows && !matches!(key.code, KeyCode::Char('c' | 'e' | 'E')) {
             self.grown.clear();
         }
         if let KeyCode::Char(c) = key.code
@@ -654,8 +685,11 @@ impl Review {
             KeyCode::Char('j') | KeyCode::Down if self.in_list => self.list_step(1),
             KeyCode::Char('k') | KeyCode::Up if self.in_list => self.list_step(-1),
             KeyCode::Char(c @ ('r' | 'f')) if self.in_list => self.list_mark(c, store),
+            KeyCode::Char('o') if alt && !self.in_list => self.grow(),
+            KeyCode::Char('i') if alt && !self.in_list => self.shrink(),
             KeyCode::Char('e') if !self.in_list => self.grow(),
             KeyCode::Char('E') if !self.in_list => self.shrink(),
+            KeyCode::Char('x') if !self.in_list => self.select_line(),
             KeyCode::Char('J') if !self.in_list => self.extend(1),
             KeyCode::Char('K') if !self.in_list => self.extend(-1),
             KeyCode::Char('j') | KeyCode::Down => self.by(1),
@@ -664,7 +698,7 @@ impl Review {
             KeyCode::Char('u') if ctrl => self.by(-half),
             KeyCode::PageDown => self.by(self.height.max(1) as isize),
             KeyCode::PageUp => self.by(-(self.height.max(1) as isize)),
-            KeyCode::Char('g') | KeyCode::Home => self.cursor = 0,
+            KeyCode::Home => self.cursor = 0,
             KeyCode::Char('G') | KeyCode::End => self.by(isize::MAX / 2),
             KeyCode::Char('n') => self.jump_file(true),
             KeyCode::Char('N') => self.jump_file(false),
@@ -676,7 +710,6 @@ impl Review {
             KeyCode::Char('U') => self.redo(store),
             KeyCode::Char('v') if !self.in_list => self.start_select(),
             KeyCode::Char('/') if !self.in_list => self.start_search(""),
-            KeyCode::Char('z') => self.toggle_group(),
             KeyCode::Enter => match self.current() {
                 Some(Line::File(f)) => self.toggle_file(f),
                 Some(Line::Note {
@@ -686,8 +719,6 @@ impl Review {
                 _ => {}
             },
             KeyCode::Char('c') if !ctrl => self.start_comment(store.as_deref()),
-            KeyCode::Char(']') => self.next_comment(true),
-            KeyCode::Char('[') => self.next_comment(false),
             KeyCode::Char('C') => self.toggle_resolved(store.as_deref()),
             KeyCode::Char('d') if !ctrl => self.delete_comment(store.as_deref()),
             KeyCode::Char('p') => return Outcome::Pull,
@@ -844,7 +875,7 @@ impl Review {
                 ("d", "delete", false),
                 ("C", resolve, false),
                 ("u U", "undo", false),
-                ("] [", "comment", false),
+                ("]c [c", "comment", false),
                 ("?", "keys", false),
             ]);
             return hints;

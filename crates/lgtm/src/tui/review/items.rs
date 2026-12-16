@@ -1,5 +1,6 @@
 //! `m` and `M`: the cursor steps to the next or previous syntax item at its line's level, on
-//! the side of the file its row shows. Items the diff doesn't show are passed over.
+//! the side of the file its row shows. `] f` `[ f` and `] t` `[ t` step to the next or
+//! previous function or type that starts there. Items the diff doesn't show are passed over.
 
 use lgtm_core::syntax::Items;
 
@@ -57,6 +58,41 @@ impl Review {
                 return;
             }
             line = to;
+        }
+    }
+
+    /// Moves the cursor to the next or previous function, or with `types` type, that starts on
+    /// a line the diff shows.
+    pub(super) fn jump_start(&mut self, forward: bool, types: bool) {
+        let Some((file, new, line)) = self.side_line(self.cursor) else {
+            return;
+        };
+        let Some(sides) = self.sides.get(file).and_then(Option::as_ref) else {
+            return;
+        };
+        let starts = if new {
+            &sides.new_starts
+        } else {
+            &sides.old_starts
+        };
+        let starts = if types {
+            &starts.types
+        } else {
+            &starts.functions
+        };
+        let shown = (0..self.lines.len()).filter_map(|i| match self.side_line(i) {
+            Some((f, n, l)) if f == file && n == new && starts.binary_search(&l).is_ok() => {
+                Some((l, i))
+            }
+            _ => None,
+        });
+        let to = if forward {
+            shown.filter(|&(l, _)| l > line).min()
+        } else {
+            shown.filter(|&(l, _)| l < line).max()
+        };
+        if let Some((_, i)) = to {
+            self.cursor = i;
         }
     }
 }
@@ -127,6 +163,25 @@ def c():
         assert_eq!(line(&r), Some(6));
         press(&mut r, KeyCode::Char('M'));
         assert_eq!(line(&r), Some(4));
+    }
+
+    #[test]
+    fn bracket_f_steps_between_shown_functions() {
+        let mut r = review(SRC, &[1, 2, 3, 11, 12]);
+        r.cursor = 2;
+        assert_eq!(line(&r), Some(2));
+        for c in "]f".chars() {
+            press(&mut r, KeyCode::Char(c));
+        }
+        assert_eq!(line(&r), Some(11));
+        for c in "]f".chars() {
+            press(&mut r, KeyCode::Char(c));
+        }
+        assert_eq!(line(&r), Some(11));
+        for c in "[f".chars() {
+            press(&mut r, KeyCode::Char(c));
+        }
+        assert_eq!(line(&r), Some(1));
     }
 
     #[test]

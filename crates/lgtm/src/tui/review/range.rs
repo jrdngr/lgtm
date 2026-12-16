@@ -17,6 +17,15 @@ impl Review {
         self.by(n);
     }
 
+    /// `x`: selects the cursor's line, or with lines selected, takes in the next one too.
+    pub(super) fn select_line(&mut self) {
+        if self.anchor.is_none() {
+            self.anchor = self.current();
+        } else {
+            self.by(1);
+        }
+    }
+
     /// Grows the selection to the cursor's hunk, then its file, then the whole review.
     pub(super) fn grow(&mut self) {
         let Some(Line::Code { file, hunk, .. }) = self.current() else {
@@ -224,6 +233,21 @@ mod tests {
         };
         assert_eq!(text, "a.rs:1, and removed old line 1");
         assert!(r.selecting.is_none());
+    }
+
+    #[test]
+    fn x_selects_the_line_then_takes_in_the_next() {
+        let mut r = review();
+        r.cursor = r
+            .lines
+            .iter()
+            .position(|l| matches!(l, Line::Code { .. }))
+            .unwrap();
+        let at = r.cursor;
+        press(&mut r, KeyCode::Char('x'));
+        assert_eq!(r.selection(), Some(at..=at));
+        press(&mut r, KeyCode::Char('x'));
+        assert_eq!(r.selection(), Some(at..=at + 1));
     }
 
     #[test]

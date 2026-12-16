@@ -431,3 +431,16 @@ fn js_python_and_go_color_like_dark_plus() {
     assert_eq!(class_at("a.go", go, 1, 1), Some("keyword"));
     assert_eq!(class_at("a.go", go, 1, 8), Some("constant.language"));
 }
+
+#[test]
+fn start_lines_are_where_each_function_or_type_begins() {
+    use objects::{Object, start_lines};
+    let src =
+        "struct A {\n    x: u8,\n}\nfn one() {\n    fn inner() {}\n}\n\n#[test]\nfn two() {}\n";
+    assert_eq!(start_lines("a.rs", src, Object::Function), [3, 4, 7]);
+    assert_eq!(start_lines("a.rs", src, Object::Type), [0]);
+    assert_eq!(
+        start_lines("a.txt", src, Object::Function),
+        Vec::<u32>::new()
+    );
+}

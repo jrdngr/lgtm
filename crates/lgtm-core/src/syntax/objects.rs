@@ -57,6 +57,22 @@ pub fn next(
     obj: Object,
     forward: bool,
 ) -> Option<(usize, usize)> {
+    let found = all(path, text, obj)?;
+    if forward {
+        found
+            .into_iter()
+            .filter(|&(s, _)| s > at)
+            .min_by_key(|&(s, e)| (s, std::cmp::Reverse(e)))
+    } else {
+        found
+            .into_iter()
+            .filter(|&(_, e)| e <= at)
+            .max_by_key(|&(s, e)| (e, std::cmp::Reverse(s)))
+    }
+}
+
+/// Every `obj` in `text`, in no order. None when `path` has no grammar.
+fn all(path: &str, text: &str, obj: Object) -> Option<Vec<(usize, usize)>> {
     let parsed = parse(path, text)?;
     let mut found = Vec::new();
     let mut stack = vec![parsed.root()];
@@ -70,17 +86,30 @@ pub fn next(
         let mut cursor = node.walk();
         stack.extend(node.named_children(&mut cursor));
     }
-    if forward {
-        found
-            .into_iter()
-            .filter(|&(s, _)| s > at)
-            .min_by_key(|&(s, e)| (s, std::cmp::Reverse(e)))
-    } else {
-        found
-            .into_iter()
-            .filter(|&(_, e)| e <= at)
-            .max_by_key(|&(s, e)| (e, std::cmp::Reverse(s)))
+    Some(found)
+}
+
+/// The lines from 0 that each `obj` in `text` starts on, first to last, once each.
+pub fn start_lines(path: &str, text: &str, obj: Object) -> Vec<u32> {
+    let mut starts: Vec<usize> = all(path, text, obj)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(s, _)| s)
+        .collect();
+    starts.sort_unstable();
+    let mut lines: Vec<u32> = Vec::new();
+    let (mut line, mut at) = (0u32, 0usize);
+    for s in starts {
+        line += text.as_bytes()[at..s]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count() as u32;
+        at = s;
+        if lines.last() != Some(&line) {
+            lines.push(line);
+        }
     }
+    lines
 }
 
 /// Delimiters that pair up: brackets, quotes, and the bars around a Rust closure's
