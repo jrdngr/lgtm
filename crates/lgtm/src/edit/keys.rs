@@ -57,6 +57,12 @@ pub enum Action {
     Mode(lgtm_tui_kit::mode::Mode),
     /// Send where the selection is to an agent.
     SendToAgent,
+    /// Show the notes, or hide them.
+    Notes,
+    /// Copy the whole note.
+    CopyNote,
+    /// Send the whole note to an agent.
+    SendNote,
     /// Move to the file tree.
     Sidebar,
     /// Show or hide the file tree.
@@ -577,6 +583,9 @@ impl Keys {
             Cmd::CycleFile { forward } => return Action::CycleFile { forward },
             Cmd::Mode(mode) => return Action::Mode(mode),
             Cmd::SendToAgent => return Action::SendToAgent,
+            Cmd::Notes => return Action::Notes,
+            Cmd::CopyNote => return Action::CopyNote,
+            Cmd::SendNote => return Action::SendNote,
             Cmd::Sidebar => return Action::Sidebar,
             Cmd::ToggleSidebar => return Action::ToggleSidebar,
             Cmd::ToggleWrap => return Action::ToggleWrap,

@@ -120,6 +120,12 @@ const CODE: &[(&str, &str)] = &[
     ("A-n  A-p", "next, previous signature"),
 ];
 
+const NOTES: &[(&str, &str)] = &[
+    ("space n", "show, hide"),
+    ("space y", "copy the note"),
+    ("space A", "send the note to an agent"),
+];
+
 const FOLDS: &[(&str, &str)] = &[
     ("space z z", "toggle"),
     ("space z c  space z o", "close, open"),
@@ -149,6 +155,7 @@ pub fn preview_groups() -> Vec<Group> {
             ("space p  Esc", "back to the text"),
             ("space m", "mode"),
             ("space j", "revisions"),
+            ("space n", "notes"),
             ("space O", "reveal in Finder"),
             ("C-w v  C-w s", "split right, below"),
             ("C-w <  C-w >", "move divider"),
@@ -171,6 +178,7 @@ pub fn groups() -> Vec<Group> {
         Group::new("Files", FILES),
         Group::new("Code", CODE),
         Group::new("Folds", FOLDS),
+        Group::new("Notes", NOTES),
         Group::new("More", MORE),
     ]
 }

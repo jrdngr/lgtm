@@ -169,6 +169,7 @@ impl Editor {
                 extra.push(('e', "file tree"));
             }
             extra.push(('j', "revisions"));
+            extra.push(('n', "notes"));
             extra.push(('O', "reveal in Finder"));
             return self.leader.menu(&self.modes, &extra);
         }
@@ -182,7 +183,8 @@ impl Editor {
         let mut menu: Vec<(String, &'static str)> = vec![];
         let keys = keymap::after(&pending, self.keys.mode == Mode::Select);
         for (k, label) in keys.into_iter().filter(|(k, _)| {
-            !self.previewing() || super::preview_has_key(&format!("{pending} {k}"))
+            let seq = format!("{pending} {k}");
+            (!self.previewing() || super::preview_has_key(&seq)) && self.has_key(&seq)
         }) {
             // Keys for the same thing share a line.
             match menu.last_mut() {
@@ -253,6 +255,15 @@ impl Editor {
                 .collect();
             f.draw(c, full, &open);
         }
+    }
+
+    /// Draws the editor with its file tree hidden, unless nothing's open but the tree.
+    pub fn draw_without_tree(&mut self, c: &mut Canvas, full: Rect) {
+        let files = std::mem::replace(&mut self.files, false);
+        let asked = self.files_asked.take();
+        self.draw(c, full);
+        self.files = files;
+        self.files_asked = asked;
     }
 
     fn draw_text(&mut self, c: &mut Canvas, body: Rect) {

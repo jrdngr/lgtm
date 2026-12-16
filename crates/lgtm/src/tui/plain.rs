@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 
 use super::load::Msg;
+use super::notes::Notes;
 use super::paint::Canvas;
 use super::plain_issues::{Asked, Pane};
 use super::term::{self, Term};
@@ -50,6 +51,7 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
     let mut term = Term::start();
     let mut help: Option<super::help::Help> = None;
     let mut pick: Option<mention::Pick> = None;
+    let mut notes: Option<Notes> = None;
     let mut polled = Instant::now();
     let mut refreshed = Instant::now();
     let result = (|| -> anyhow::Result<()> {
@@ -59,7 +61,13 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                 let c = &mut Canvas::new(f.buffer_mut(), area);
                 match pane.as_mut().filter(|_| on_issues) {
                     Some(p) => p.draw(c),
-                    None => super::frame::draw_editor(c, &mut e, help.as_mut(), pick.as_ref()),
+                    None => super::frame::draw_editor(
+                        c,
+                        &mut e,
+                        help.as_mut(),
+                        pick.as_ref(),
+                        notes.as_mut(),
+                    ),
                 }
                 if let Some(at) = c.bar {
                     f.set_cursor_position(at);
@@ -92,9 +100,14 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                     }
                     Event::Key(key) if key.kind != KeyEventKind::Release => {
                         let key = term::plain(key);
+                        let active = notes.as_mut().filter(|n| n.active());
+                        let selection = match &active {
+                            Some(n) => n.editor.selection(),
+                            None => e.selection(),
+                        };
                         if key.code == KeyCode::Char('c')
                             && key.modifiers.contains(KeyModifiers::SUPER)
-                            && let Some(text) = e.selection()
+                            && let Some(text) = selection
                         {
                             e.notice = Some(match lgtm_tui_kit::clipboard::copy(&text) {
                                 Ok(()) => "copied".into(),
@@ -112,6 +125,26 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                             }
                         } else if let Some(p) = pick.take() {
                             e.notice = p.key(key);
+                        } else if let Some(n) = active {
+                            if key.code == KeyCode::Char('?') && !n.editor.typing() {
+                                help = Some(super::help::Help::default());
+                            } else {
+                                match n.editor.key(key) {
+                                    edit::Outcome::Notes => n.toggle(),
+                                    edit::Outcome::Mention(text) => match mention::send(text) {
+                                        mention::Sent::Done => {}
+                                        mention::Sent::Pick(p) => pick = Some(p),
+                                        mention::Sent::Notice(m) => n.editor.notice = Some(m),
+                                    },
+                                    edit::Outcome::Quit if !e.blocks_quit() => return Ok(()),
+                                    edit::Outcome::Quit => n.focused = false,
+                                    edit::Outcome::Revisions => {
+                                        n.editor.notice = Some("not in a jj or git repo".into());
+                                    }
+                                    _ => {}
+                                }
+                                n.editor.saved = false;
+                            }
                         } else if key.code == KeyCode::Char('?') && !e.typing() {
                             help = Some(super::help::Help::default());
                         } else {
@@ -136,6 +169,9 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                                     pane.get_or_insert_with(|| Pane::new(&root));
                                     on_issues = true;
                                 }
+                                edit::Outcome::Notes => {
+                                    notes.get_or_insert_with(|| Notes::new(&root)).toggle();
+                                }
                                 edit::Outcome::Review(..) | edit::Outcome::Revisions => {
                                     e.notice = Some("not in a jj or git repo".into());
                                 }
@@ -149,8 +185,17 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                     }
                     Event::Mouse(ev) if on_issues => pane.as_mut().expect("issues").mouse(ev),
                     Event::Paste(text) if on_issues => pane.as_mut().expect("issues").paste(&text),
-                    Event::Mouse(ev) if help.is_none() => e.mouse(ev),
-                    Event::Paste(text) if help.is_none() => e.paste(&text),
+                    Event::Mouse(ev) if help.is_none() => {
+                        if !notes.as_mut().is_some_and(|n| n.mouse(ev)) {
+                            e.mouse(ev);
+                        }
+                    }
+                    Event::Paste(text) if help.is_none() => {
+                        match notes.as_mut().filter(|n| n.active()) {
+                            Some(n) => n.editor.paste(&text),
+                            None => e.paste(&text),
+                        }
+                    }
                     _ => {}
                 }
             }

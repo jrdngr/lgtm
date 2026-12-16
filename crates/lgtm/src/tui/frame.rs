@@ -3,6 +3,7 @@
 use lgtm_tui_kit::flow::{self, Piece};
 use ratatui::layout::Rect;
 
+use super::notes::{self, Notes};
 use super::paint::Canvas;
 use super::theme::{self, ACCENT, BG, PANEL};
 use super::{drawer, edit, help, keybar, mention};
@@ -34,34 +35,55 @@ pub(super) fn frame(c: &mut Canvas, left: Vec<Piece>, right: &[Piece], foot: u16
     ))
 }
 
-/// Draws the editor screen, with the keys over it when `help` is up.
+/// Draws the editor screen, with the notes beside it when they show and the keys over it
+/// when `help` is up.
 pub(super) fn draw_editor(
     c: &mut Canvas,
     e: &mut edit::Editor,
     help: Option<&mut help::Help>,
     pick: Option<&mention::Pick>,
+    notes: Option<&mut Notes>,
 ) {
+    let mut notes = notes.filter(|n| n.open);
     let bottom = c.area.bottom().saturating_sub(1);
-    let prompt = e.prompt();
-    let badge = Some(e.badge());
-    let hints = e.hints();
+    let (left, right) = {
+        let (left, right) = e.title();
+        match notes.as_ref().filter(|n| n.focused) {
+            Some(n) => (left, n.editor.title().1),
+            None => (left, right),
+        }
+    };
+    let keys: &edit::Editor = match notes.as_ref().filter(|n| n.focused) {
+        Some(n) => &n.editor,
+        None => e,
+    };
+    let prompt = keys.prompt();
+    let badge = Some(keys.badge());
+    let hints = keys.hints();
+    let pending = keys.pending_menu();
+    let groups = keys.help_groups();
     let foot = match prompt {
         Some(_) => 1,
         None => keybar::rows(c.area.width, badge, &hints),
     };
-    let (left, right) = e.title();
     let Some(body) = frame(c, left, &right, foot) else {
         return;
     };
-    e.draw(c, body);
+    match notes.as_mut() {
+        Some(n) => notes::draw_beside(c, n, body, |c, rest| e.draw_without_tree(c, rest)),
+        None => e.draw(c, body),
+    }
     if let Some((text, cursor)) = prompt {
         keybar::prompt_at(c, bottom, &text, cursor, &[]);
-        let (menu, picked) = e.command_menu();
+        let keys: &edit::Editor = match notes.as_ref().filter(|n| n.focused) {
+            Some(n) => &n.editor,
+            None => e,
+        };
+        let (menu, picked) = keys.command_menu();
         keybar::menu_picked(c, body, &menu, picked);
         return;
     }
     keybar::draw_badged(c, bottom, badge, &hints);
-    let pending = e.pending_menu();
     if !pending.is_empty() {
         keybar::menu(c, body, &pending);
     }
@@ -69,7 +91,7 @@ pub(super) fn draw_editor(
         keybar::menu(c, body, &pick.menu());
     }
     if let Some(h) = help {
-        h.draw(c, body, &e.help_groups());
+        h.draw(c, body, &groups);
     }
 }
 

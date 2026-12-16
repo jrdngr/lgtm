@@ -63,6 +63,8 @@ pub enum Outcome {
     Issues,
     /// Open the revisions drawer.
     Revisions,
+    /// Show the notes, or hide them.
+    Notes,
 }
 
 pub struct Review {
@@ -223,7 +225,10 @@ pub fn help_groups() -> Vec<Group> {
         Group::new(
             "More",
             &[
-                ("space", "files, search, wrap, revisions, agent, mode"),
+                (
+                    "space",
+                    "files, search, wrap, revisions, agent, notes, mode",
+                ),
                 (":", "command"),
             ],
         ),
@@ -612,6 +617,7 @@ impl Review {
                 }
                 KeyCode::Char('/') => Outcome::Pick(Pick::Grep),
                 KeyCode::Char('j') => Outcome::Revisions,
+                KeyCode::Char('n') => Outcome::Notes,
                 KeyCode::Char('a') => self.send_to_agent(),
                 KeyCode::Char('e') => {
                     self.show_list = true;

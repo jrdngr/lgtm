@@ -14,6 +14,7 @@ pub mod load;
 mod mention;
 mod modes;
 mod motions;
+mod notes;
 mod picker;
 mod plain;
 mod plain_issues;
@@ -165,6 +166,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
         issues: None,
         folders: None,
         switch_to: None,
+        notes: None,
     };
     app.buffers.files = app.settings.files;
     app.buffers.files_width = app.settings.editor_files_width;
@@ -294,6 +296,8 @@ struct App {
     folders: Option<lgtm_issues::tui::picker::Picker>,
     /// The root of a workspace picked to open lgtm in instead.
     switch_to: Option<PathBuf>,
+    /// The notes, once `space n` made them.
+    notes: Option<notes::Notes>,
 }
 
 /// How often to look for another app's writes to the store.
@@ -403,6 +407,11 @@ impl App {
                             return Ok(());
                         }
                     }
+                    Event::Paste(text) if self.notes_active() && self.help.is_none() => {
+                        if let Some(n) = self.notes.as_mut() {
+                            n.editor.paste(&text);
+                        }
+                    }
                     Event::Paste(text) if self.screen == Screen::Editor && self.help.is_none() => {
                         self.buffers.paste(&text);
                     }
@@ -410,6 +419,10 @@ impl App {
                         self.issues_paste(&text);
                     }
                     Event::Mouse(_) if self.help.is_some() => {}
+                    Event::Mouse(ev)
+                        if self.screen != Screen::Issues
+                            && !self.drawer.is_open()
+                            && self.notes.as_mut().is_some_and(|n| n.mouse(ev)) => {}
                     Event::Mouse(ev) => match self.screen {
                         Screen::Editor if self.drawer.contains(ev.column, ev.row) => {
                             let outcome = self.drawer.mouse(ev);
@@ -452,6 +465,9 @@ impl App {
                 self.buffers.check_disk();
             }
             self.buffers.tick();
+            if let Some(n) = self.notes.as_mut() {
+                n.editor.tick();
+            }
             for name in self.buffers.take_base_requests() {
                 self.loader.base(name);
             }
@@ -625,14 +641,21 @@ impl App {
             return false;
         }
         let over_text = self.screen == Screen::Editor && !self.drawer.is_open();
+        let takes_ctrl_c = match self.notes.as_ref().filter(|_| self.notes_active()) {
+            Some(n) => n.editor.takes_ctrl_c(),
+            None => over_text && self.buffers.takes_ctrl_c(),
+        };
         if key.code == KeyCode::Char('c')
             && key.modifiers.contains(KeyModifiers::CONTROL)
-            && !(over_text && self.help.is_none() && self.buffers.takes_ctrl_c())
+            && !(self.help.is_none() && takes_ctrl_c)
         {
             if !self.buffers.blocks_quit() {
                 return true;
             }
             self.screen = Screen::Editor;
+            if let Some(n) = self.notes.as_mut() {
+                n.focused = false;
+            }
             return false;
         }
         if let Some(h) = self.help.as_mut() {
@@ -649,6 +672,9 @@ impl App {
         }
         if self.screen == Screen::Issues {
             return self.issues_key(key);
+        }
+        if self.notes_active() {
+            return self.notes_key(key);
         }
         if key.code == KeyCode::Char('o')
             && key.modifiers.contains(KeyModifiers::CONTROL)
@@ -705,8 +731,11 @@ impl App {
                     false
                 }
                 edit::Outcome::Revisions => {
-                    let wc = self.drawer.picker.working_copy_id();
-                    self.drawer.show(wc.as_deref());
+                    self.show_revisions();
+                    false
+                }
+                edit::Outcome::Notes => {
+                    self.toggle_notes();
                     false
                 }
                 edit::Outcome::Quit => true,
@@ -748,10 +777,8 @@ impl App {
                 }
                 review::Outcome::Mention(text) => self.mention(text),
                 review::Outcome::Issues => self.show_issues(None),
-                review::Outcome::Revisions => {
-                    let newest = r.newest().map(str::to_string);
-                    self.drawer.show(newest.as_deref());
-                }
+                review::Outcome::Revisions => self.show_revisions(),
+                review::Outcome::Notes => self.toggle_notes(),
                 review::Outcome::None => {}
             }
         }
@@ -808,6 +835,7 @@ impl App {
                 &mut self.buffers,
                 self.help.as_mut(),
                 self.agent_pick.as_ref(),
+                self.notes.as_mut(),
             );
             return;
         }
@@ -828,6 +856,13 @@ impl App {
             draw_with_drawer(c, r, &mut self.drawer, self.help.as_mut());
             return;
         }
+        if self.notes.as_ref().is_some_and(|n| n.open) {
+            self.draw_review_with_notes(c);
+            return;
+        }
+        let Some(r) = self.review.as_mut() else {
+            return;
+        };
         let width = c.area.width;
         let bottom = c.area.bottom().saturating_sub(1);
         let (left, right) = r.title();
@@ -910,6 +945,9 @@ impl App {
         if self.help.is_some() {
             return None;
         }
+        if self.notes_active() {
+            return self.notes.as_ref()?.editor.selection();
+        }
         match self.screen {
             Screen::Editor => self.buffers.selection(),
             Screen::Review => self.review.as_ref()?.selected(),
@@ -918,10 +956,29 @@ impl App {
     }
 
     fn notice(&mut self, n: String) {
+        if self.notes_active()
+            && let Some(notes) = self.notes.as_mut()
+        {
+            notes.editor.notice = Some(n);
+            return;
+        }
         match self.review.as_mut() {
             Some(r) if self.screen != Screen::Editor => r.notice = Some(n),
             _ => self.buffers.notice = Some(n),
         }
+    }
+
+    /// Opens the revisions drawer on the working copy, or the review's newest commit.
+    fn show_revisions(&mut self) {
+        let at = match self
+            .review
+            .as_ref()
+            .filter(|_| self.screen == Screen::Review)
+        {
+            Some(r) => r.newest().map(str::to_string),
+            None => self.drawer.picker.working_copy_id(),
+        };
+        self.drawer.show(at.as_deref());
     }
 
     /// Runs a jj action, showing it as running until it's done.

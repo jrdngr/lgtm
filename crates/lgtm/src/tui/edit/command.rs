@@ -6,6 +6,9 @@ use super::{Editor, Outcome};
 
 impl Editor {
     pub(super) fn run_command(&mut self, line: &str) -> Outcome {
+        if let Some(outcome) = self.scratch_command(line) {
+            return outcome;
+        }
         let (name, arg) = line.split_once(' ').unwrap_or((line, ""));
         let arg = Some(arg.trim()).filter(|a| !a.is_empty());
         match name {
@@ -211,7 +214,7 @@ impl Editor {
     }
 
     /// `path`'s name in the root: from it when it's inside, else the whole path.
-    fn name_of(&self, path: &str) -> String {
+    pub(super) fn name_of(&self, path: &str) -> String {
         let cwd = std::env::current_dir().unwrap_or_else(|_| self.root.clone());
         crate::tui::workspace_name(&self.root, &cwd.join(path))
     }

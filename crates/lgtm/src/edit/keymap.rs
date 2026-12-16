@@ -126,6 +126,12 @@ pub enum Cmd {
     Mode(Mode),
     /// Send where the selection is to an agent.
     SendToAgent,
+    /// Show the notes beside the text, or hide them.
+    Notes,
+    /// Copy the whole note.
+    CopyNote,
+    /// Send the whole note to an agent.
+    SendNote,
     /// Move to the file tree beside the text.
     Sidebar,
     /// Show or hide the file tree beside the text.
@@ -552,6 +558,9 @@ pub const BINDS: &[Bind] = &[
     b("space m r", Cmd::Mode(Mode::Review), Both, "review"),
     b("space m i", Cmd::Mode(Mode::Issues), Both, "issues"),
     b("space a", SendToAgent, Both, "send to agent"),
+    b("space n", Notes, Both, "notes"),
+    b("space y", CopyNote, Both, "copy note"),
+    b("space A", SendNote, Both, "send note to agent"),
     b("space c", ToggleComment, Both, "toggle comment"),
     b("space x", ToggleCheck, Both, "toggle checkbox"),
     b("space p", Preview, Both, "markdown preview"),

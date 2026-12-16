@@ -18,6 +18,7 @@ mod popup;
 mod problems;
 mod prompt;
 mod reveal;
+mod scratch;
 mod scroll;
 mod signature;
 mod split;
@@ -55,6 +56,8 @@ pub enum Outcome {
     Issues,
     /// Open the revisions drawer.
     Revisions,
+    /// Show the notes, or hide them.
+    Notes,
 }
 
 /// A buffer with where it's scrolled to and its colors.
@@ -210,6 +213,8 @@ pub struct Editor {
     jumps: jumps::Jumps,
     /// The signatures of the call being typed, over the cursor.
     signature: Option<signature::SigHelp>,
+    /// Whether this is the notes: one unnamed buffer, sent and copied as text.
+    scratch: bool,
 }
 
 /// Whether a click with `mods` stretches the selection: Shift, or Alt where the terminal keeps
@@ -267,6 +272,7 @@ impl Editor {
             actions: None,
             jumps: jumps::Jumps::default(),
             signature: None,
+            scratch: false,
             notice: failed,
         }
     }
@@ -934,6 +940,7 @@ impl Editor {
                     match c {
                         'e' if self.in_sidebar && !self.open.is_empty() => self.leave_sidebar(),
                         'j' => return Outcome::Revisions,
+                        'n' => return Outcome::Notes,
                         'O' => self.reveal(),
                         _ => {}
                     }
@@ -1008,6 +1015,12 @@ impl Editor {
             }
             _ => {}
         }
+        if let Some(outcome) = self.scratch_outcome(&action) {
+            return outcome;
+        }
+        let Some(open) = self.open.get_mut(self.cur) else {
+            return Outcome::None;
+        };
         if action == Action::SendToAgent {
             let b = &open.buf;
             let (from, to) = (b.line_of(b.sel.from()), b.line_of(b.sel.to()));
@@ -1078,6 +1091,9 @@ impl Editor {
             Action::Mode(to) if self.modes.contains(&to) => Some(self.switch(to)),
             Action::Revisions => Some(Outcome::Revisions),
             action => {
+                if let Some(outcome) = self.scratch_outcome(&action) {
+                    return Some(outcome);
+                }
                 self.act(action);
                 Some(Outcome::None)
             }
@@ -1103,6 +1119,8 @@ impl Editor {
             Action::Reveal => self.reveal(),
             Action::Code(code) => self.code(code),
             Action::Mode(_) | Action::SendToAgent | Action::Revisions => {}
+            Action::Notes | Action::SendNote => {}
+            Action::CopyNote => self.copy_note(),
             Action::Sidebar => {
                 self.files = true;
                 self.in_sidebar = true;
@@ -1509,6 +1527,7 @@ mod tests {
             e.pending_menu(),
             [
                 ("j".to_string(), "revisions"),
+                ("n".to_string(), "notes"),
                 ("O".to_string(), "reveal in Finder"),
                 ("m".to_string(), "mode")
             ]
@@ -1536,7 +1555,7 @@ mod tests {
         let keys: Vec<String> = e.pending_menu().into_iter().map(|(k, _)| k).collect();
         assert_eq!(
             keys,
-            ["f", "o", "/", "'", "e", "b", "m", "p", "j", "O", "d"]
+            ["f", "o", "/", "'", "e", "b", "m", "n", "p", "j", "O", "d"]
         );
         press(&mut e, "c");
         assert_eq!(e.current().unwrap().text.to_string(), "# Title\n");
