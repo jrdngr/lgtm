@@ -49,7 +49,7 @@ use crate::procinfo;
 use crate::settings::Settings;
 use crate::state::State;
 use crate::terminal::links::Link;
-use crate::terminal::{FontSize, SpawnEnv};
+use crate::terminal::{FontSize, OptionAsAlt, SpawnEnv};
 use crate::theme;
 use overlay::Overlay;
 use terms::Term;
@@ -107,6 +107,7 @@ impl Workspace {
     pub fn new(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
         cx.set_global(FontSize(settings.font_size));
+        cx.set_global(OptionAsAlt(settings.option_as_alt));
         theme::set_font_size(settings.font_size);
         fonts::set(settings.fonts);
         let (model, first) = Model::new();

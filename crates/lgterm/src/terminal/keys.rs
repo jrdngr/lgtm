@@ -122,31 +122,48 @@ pub fn mods(m: &Modifiers) -> Mods {
     out
 }
 
-/// The text a keystroke types, if it types any.
-pub fn text(k: &Keystroke) -> Option<&str> {
+/// The text a keystroke types, if it types any. With `option_as_alt`, Option keeps the text the
+/// key types without it, so the encoder sends Alt+key instead of a character like `Ç`.
+pub fn text(k: &Keystroke, option_as_alt: bool) -> Option<String> {
+    if option_as_alt && k.modifiers.alt && !k.modifiers.control {
+        return without_option(k);
+    }
     let text = k.key_char.as_deref()?;
-    (!k.modifiers.control && !text.chars().any(char::is_control)).then_some(text)
+    (!k.modifiers.control && !text.chars().any(char::is_control)).then(|| text.to_owned())
+}
+
+/// The text of `k`'s key with only shift applied: GPUI names a shifted letter by its lowercase
+/// key with shift held, and other shifted keys by the character they type.
+fn without_option(k: &Keystroke) -> Option<String> {
+    let mut chars = k.key.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if k.modifiers.shift => Some(c.to_ascii_uppercase().to_string()),
+        (Some(c), None) => Some(c.to_string()),
+        _ if k.key == "space" => Some(" ".into()),
+        _ => None,
+    }
 }
 
 /// Whether a keystroke adds to a prompt being typed (true) or sends or drops it (false).
 /// Escape leaves a prompt as it is: agents keep the text when it closes a menu or stops a turn.
-pub fn drafts(k: &Keystroke) -> Option<bool> {
+pub fn drafts(k: &Keystroke, option_as_alt: bool) -> Option<bool> {
     let m = &k.modifiers;
     match k.key.as_str() {
         "enter" if m.shift || m.alt => Some(true),
         "enter" => Some(false),
         "c" if m.control => Some(false),
         "backspace" | "delete" => Some(true),
-        _ => text(k).is_some().then_some(true),
+        _ if option_as_alt && m.alt => None,
+        _ => text(k, option_as_alt).is_some().then_some(true),
     }
 }
 
 /// The modifiers spent producing `text`, like shift on `A`.
-pub fn consumed(k: &Keystroke) -> Mods {
+pub fn consumed(k: &Keystroke, option_as_alt: bool) -> Mods {
     let mut out = Mods::empty();
-    if text(k).is_some() {
+    if text(k, option_as_alt).is_some() {
         out.set(Mods::SHIFT, k.modifiers.shift);
-        out.set(Mods::ALT, k.modifiers.alt);
+        out.set(Mods::ALT, k.modifiers.alt && !option_as_alt);
     }
     out
 }
@@ -164,26 +181,47 @@ pub fn unshifted(name: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ghostty_vt::key::{Action, Encoder, Event};
+    use ghostty_vt::key::{Action, Encoder, Event, KittyKeyFlags};
 
-    fn encode(keystroke: &'static str) -> Vec<u8> {
-        let k = Keystroke::parse(keystroke).unwrap();
+    /// The bytes a shell gets for `keystroke`, with macOS's Option text `key_char` if given.
+    fn encode_with(
+        keystroke: &'static str,
+        key_char: Option<&str>,
+        option_as_alt: bool,
+    ) -> Vec<u8> {
+        encode_kitty(keystroke, key_char, option_as_alt, KittyKeyFlags::DISABLED)
+    }
+
+    fn encode_kitty(
+        keystroke: &'static str,
+        key_char: Option<&str>,
+        option_as_alt: bool,
+        kitty: KittyKeyFlags,
+    ) -> Vec<u8> {
+        let mut k = Keystroke::parse(keystroke).unwrap();
+        k.key_char = key_char.map(str::to_owned);
         let mut event = Event::new().unwrap();
         event
             .set_action(Action::Press)
             .set_key(key(&k.key))
             .set_mods(mods(&k.modifiers))
-            .set_consumed_mods(consumed(&k))
-            .set_utf8(text(&k).map(str::to_owned));
+            .set_consumed_mods(consumed(&k, option_as_alt))
+            .set_utf8(text(&k, option_as_alt));
         if let Some(c) = unshifted(&k.key) {
             event.set_unshifted_codepoint(c);
         }
         let mut out = Vec::new();
         Encoder::new()
             .unwrap()
+            .set_alt_esc_prefix(true)
+            .set_kitty_flags(kitty)
             .encode_to_vec(&event, &mut out)
             .unwrap();
         out
+    }
+
+    fn encode(keystroke: &'static str) -> Vec<u8> {
+        encode_with(keystroke, None, true)
     }
 
     #[test]
@@ -196,8 +234,32 @@ mod tests {
     }
 
     #[test]
+    fn option_as_alt_sends_escape_and_the_key_not_the_option_character() {
+        assert_eq!(encode_with("alt-shift-c", Some("Ç"), true), b"\x1bC");
+        assert_eq!(encode_with("alt-s", Some("ß"), true), b"\x1bs");
+        assert_eq!(encode_with("alt-,", Some("≤"), true), b"\x1b,");
+        assert_eq!(encode_with("alt-<", Some("¯"), true), b"\x1b<");
+    }
+
+    #[test]
+    fn option_as_alt_reports_the_shifted_key_to_kitty_keyboard_programs() {
+        let flags = KittyKeyFlags::DISAMBIGUATE
+            | KittyKeyFlags::REPORT_ALL
+            | KittyKeyFlags::REPORT_ALTERNATES;
+        assert_eq!(
+            encode_kitty("alt-shift-c", Some("Ç"), true, flags),
+            b"\x1b[99:67;4u"
+        );
+    }
+
+    #[test]
+    fn option_without_alt_types_the_option_character() {
+        assert_eq!(encode_with("alt-shift-c", Some("Ç"), false), "Ç".as_bytes());
+    }
+
+    #[test]
     fn typing_starts_a_draft_and_sending_or_cancelling_ends_it_but_escape_keeps_it() {
-        let d = |s| drafts(&Keystroke::parse(s).unwrap());
+        let d = |s| drafts(&Keystroke::parse(s).unwrap(), true);
         assert_eq!(d("backspace"), Some(true));
         assert_eq!(d("shift-enter"), Some(true));
         assert_eq!(d("enter"), Some(false));
@@ -206,6 +268,6 @@ mod tests {
         assert_eq!(d("up"), None);
         let mut a = Keystroke::parse("a").unwrap();
         a.key_char = Some("a".into());
-        assert_eq!(drafts(&a), Some(true));
+        assert_eq!(drafts(&a, true), Some(true));
     }
 }

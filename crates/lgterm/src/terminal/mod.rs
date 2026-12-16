@@ -54,6 +54,11 @@ pub struct FontSize(pub f32);
 
 impl Global for FontSize {}
 
+/// Option sends Alt+key to programs instead of typing characters like `ç`.
+pub struct OptionAsAlt(pub bool);
+
+impl Global for OptionAsAlt {}
+
 pub enum TermEvent {
     /// The title or working folder changed.
     Changed,

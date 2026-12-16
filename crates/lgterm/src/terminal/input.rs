@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use super::links::{self, Link};
-use super::{TermEvent, TermView, keys};
+use super::{OptionAsAlt, TermEvent, TermView, keys};
 
 /// How far, in points, the pointer moves with the button down before a drag selects.
 const DRAG_THRESHOLD: f32 = 4.;
@@ -72,7 +72,8 @@ impl TermView {
         }
         self.last_key = Some(std::time::Instant::now());
         self.blink.restart();
-        if let Some(draft) = keys::drafts(k) {
+        let alt = cx.global::<OptionAsAlt>().0;
+        if let Some(draft) = keys::drafts(k, alt) {
             self.draft = draft;
             if draft || k.key != "enter" {
                 self.unsent = draft;
@@ -84,14 +85,21 @@ impl TermView {
 
     /// Writes a keystroke to the program, encoded the way it asked for keys.
     pub(super) fn send_key(&mut self, k: &Keystroke, held: bool, cx: &mut Context<Self>) {
+        let alt = cx.global::<OptionAsAlt>().0;
         let e = &mut self.key_event;
         e.set_action(if held { Action::Repeat } else { Action::Press })
             .set_key(keys::key(&k.key))
             .set_mods(keys::mods(&k.modifiers))
-            .set_consumed_mods(keys::consumed(k))
-            .set_utf8(keys::text(k).map(str::to_owned))
+            .set_consumed_mods(keys::consumed(k, alt))
+            .set_utf8(keys::text(k, alt))
             .set_unshifted_codepoint(keys::unshifted(&k.key).unwrap_or('\0'));
-        self.keys.set_options_from_terminal(&self.vt);
+        self.keys
+            .set_options_from_terminal(&self.vt)
+            .set_macos_option_as_alt(if alt {
+                key::OptionAsAlt::True
+            } else {
+                key::OptionAsAlt::False
+            });
         let mut out = Vec::new();
         if self.keys.encode_to_vec(&self.key_event, &mut out).is_ok() && !out.is_empty() {
             self.write(&out);

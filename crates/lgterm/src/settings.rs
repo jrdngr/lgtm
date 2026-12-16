@@ -21,6 +21,8 @@ pub struct Settings {
     pub resume: bool,
     /// Each set of displays gets back the layout last shown on it.
     pub layout_per_screens: bool,
+    /// Option sends Alt+key to programs instead of typing characters like `ç`.
+    pub option_as_alt: bool,
     pub font_size: f32,
     pub fonts: Fonts,
     /// The command that starts Claude Code, like the alias `cc`.
@@ -39,6 +41,7 @@ impl Default for Settings {
             restore: true,
             resume: true,
             layout_per_screens: true,
+            option_as_alt: true,
             font_size: theme::DEFAULT_FONT_SIZE,
             fonts: Fonts::System,
             claude_command: "claude".into(),

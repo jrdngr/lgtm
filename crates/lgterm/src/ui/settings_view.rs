@@ -10,7 +10,7 @@ use super::Workspace;
 use super::overlay::{Overlay, backdrop};
 use crate::fonts::Fonts;
 use crate::settings::Settings;
-use crate::terminal::FontSize;
+use crate::terminal::{FontSize, OptionAsAlt};
 use crate::theme;
 
 type Toggle = (&'static str, fn(&mut Settings) -> &mut bool);
@@ -28,6 +28,8 @@ const SESSIONS: &[Toggle] = &[
     ("Resume agent sessions", |s| &mut s.resume),
     ("Layout per display setup", |s| &mut s.layout_per_screens),
 ];
+
+const KEYBOARD: &[Toggle] = &[("Option as Alt", |s| &mut s.option_as_alt)];
 
 impl Workspace {
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -54,6 +56,7 @@ impl Workspace {
         let v = get(&mut self.settings);
         *v = !*v;
         self.settings.save();
+        cx.set_global(OptionAsAlt(self.settings.option_as_alt));
         self.update_badge();
         cx.notify();
     }
@@ -106,6 +109,7 @@ impl Workspace {
         };
         let attention = toggles(ATTENTION, cx);
         let sessions = toggles(SESSIONS, cx);
+        let keyboard = toggles(KEYBOARD, cx);
         let size = cx.global::<FontSize>().0;
         let step = |id: &'static str, label: &'static str, by: f32, cx: &mut Context<Self>| {
             div()
@@ -189,6 +193,8 @@ impl Workspace {
             .children(attention)
             .child(section("SESSIONS"))
             .children(sessions)
+            .child(section("KEYBOARD"))
+            .children(keyboard)
             .child(section("AGENTS"))
             .children(self.command_rows(window, cx))
             .child(section("APPEARANCE"))
