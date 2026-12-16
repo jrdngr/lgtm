@@ -31,13 +31,11 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
     e.wrap = settings.editor_wrap;
     e.guides_on = settings.editor_guides;
     e.render_markdown = settings.render_markdown;
-    {
-        let (root, tx) = (root.clone(), tx.clone());
-        std::thread::spawn(move || {
-            let _ = tx.send(Msg::Files(walk::list(&root)));
-        });
-    }
+    list_files(&root, tx.clone());
     git_decor(&root, tx.clone());
+    // Without it, language servers, which leave watching to the editor, miss edits made
+    // outside it.
+    let _watcher = super::watch::start_plain(&root, tx.clone()).ok();
     match file {
         Some((name, line)) => {
             if let Err(err) = e.open(&name, line) {
@@ -204,6 +202,11 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                     Msg::Files(l) => e.set_files(l),
                     Msg::Base { name, text } => e.set_base(&name, text),
                     Msg::Decor(decor) => e.set_decor(decor),
+                    Msg::Written(paths) => {
+                        if e.written(&paths) {
+                            list_files(&root, tx.clone());
+                        }
+                    }
                     Msg::Open { name, line } => match e.open(&name, line) {
                         Ok(()) => (on_issues, help) = (false, None),
                         Err(err) => e.notice = Some(format!("couldn't open {name}: {err}")),
@@ -237,6 +240,14 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
             1
         }
     }
+}
+
+/// Lists the folder's files, for the sidebar.
+fn list_files(root: &Path, tx: Sender<Msg>) {
+    let root = root.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = tx.send(Msg::Files(walk::list(&root)));
+    });
 }
 
 /// Finds what git says changed, for the sidebar.

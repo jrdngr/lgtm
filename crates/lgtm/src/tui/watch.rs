@@ -111,3 +111,44 @@ pub fn start(
     });
     Ok(watcher)
 }
+
+/// Watches a folder outside source control for files written, made or deleted, passed on as
+/// [`Msg::Written`]. Watches until the watcher is dropped.
+pub fn start_plain(root: &Path, tx: Sender<Msg>) -> anyhow::Result<notify::RecommendedWatcher> {
+    let (pings, rx) = std::sync::mpsc::channel();
+    let mut ignores = Ignores::new(root);
+    let watch_root = root.to_path_buf();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        let Ok(event) = res else { return };
+        if event.kind.is_access() {
+            return;
+        }
+        for path in &event.paths {
+            if let Some(Ping::Edit(rel)) = classify(&watch_root, &mut ignores, path) {
+                pings.send(rel).ok();
+            }
+        }
+    })?;
+    watcher.watch(root, RecursiveMode::Recursive)?;
+    std::thread::spawn(move || {
+        let mut written = std::collections::BTreeSet::new();
+        let mut written_at = std::time::Instant::now();
+        loop {
+            match rx.recv_timeout(WRITTEN_EVERY) {
+                Ok(path) => {
+                    written.insert(path);
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if !written.is_empty() && written_at.elapsed() >= WRITTEN_EVERY {
+                written_at = std::time::Instant::now();
+                let paths = std::mem::take(&mut written).into_iter().collect();
+                if tx.send(Msg::Written(paths)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    Ok(watcher)
+}
