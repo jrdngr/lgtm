@@ -4,6 +4,7 @@ mod decor;
 mod drawer;
 mod edit;
 mod files;
+mod flagged;
 mod frame;
 mod github;
 mod heat;

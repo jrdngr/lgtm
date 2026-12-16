@@ -127,8 +127,13 @@ impl Editor {
             }
         }
         self.drop_stale_menu();
+        let mut flag = false;
         for event in self.servers.lsp.poll() {
+            flag |= matches!(event, Event::Diagnostics(_));
             self.event(event);
+        }
+        if flag {
+            self.flag_files();
         }
     }
 
@@ -276,6 +281,24 @@ impl Editor {
             b.clamp();
             o.place = Some(super::Place::Align(Align::Center));
         }
+    }
+
+    /// Colors the file tree's names by the files' problems.
+    fn flag_files(&mut self) {
+        let real_root = std::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        let worst: Vec<(String, Severity)> = self
+            .servers
+            .lsp
+            .worst()
+            .filter_map(|(path, s)| {
+                let inside = path
+                    .strip_prefix(&real_root)
+                    .or_else(|_| path.strip_prefix(&self.root))
+                    .ok()?;
+                Some((inside.to_string_lossy().to_string(), s))
+            })
+            .collect();
+        self.sidebar.flagged = crate::tui::flagged::Flagged::new(worst);
     }
 
     /// What the editor calls the file at `path`: its path in the workspace when it's in it.

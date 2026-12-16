@@ -251,6 +251,14 @@ impl Lsp {
         self.diagnostics.get(path).map_or(&[], Vec::as_slice)
     }
 
+    /// Each file with problems, and its worst one's severity.
+    pub fn worst(&self) -> impl Iterator<Item = (&Path, Severity)> {
+        self.diagnostics.iter().filter_map(|(path, list)| {
+            let worst = list.iter().map(|d| d.severity).min()?;
+            Some((path.as_path(), worst))
+        })
+    }
+
     /// How the file's server counts columns.
     pub fn encoding(&self, path: &Path) -> Encoding {
         self.docs

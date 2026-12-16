@@ -10,6 +10,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use super::decor::{Decor, Decorations};
+use super::flagged::Flagged;
 use super::heat::{self, Heat};
 use super::paint::Canvas;
 use super::theme::{self, ACCENT, BG, FAINT, FG, HAIR, MUTED, SEL};
@@ -71,6 +72,8 @@ pub struct FileTree {
     pub loaded: bool,
     /// How the working copy changes files, coloring their names.
     pub decor: Decorations,
+    /// Files with errors or warnings, coloring their names over `decor`.
+    pub flagged: Flagged,
     /// Recent writes, glowing on their rows while `heat_on`.
     pub heat: Heat,
     pub heat_on: bool,
@@ -503,7 +506,15 @@ impl FileTree {
             if hot {
                 sub.put(area.x, y, "▎", theme::fg(heat::mix(BG, tint, level)).bg(bg));
             }
-            draw_row(&mut sub, area.x + 1, y, row, bg, marked, &self.decor);
+            draw_row(
+                &mut sub,
+                area.x + 1,
+                y,
+                row,
+                bg,
+                marked,
+                (&self.decor, &self.flagged),
+            );
         }
     }
 }
@@ -515,7 +526,7 @@ fn draw_row(
     row: &Row,
     bg: Color,
     marked: &dyn Fn(&str) -> bool,
-    decor: &Decorations,
+    (decor, flagged): (&Decorations, &Flagged),
 ) {
     match row {
         Row::Dir {
@@ -527,10 +538,11 @@ fn draw_row(
         } => {
             let arrow = if *open { "▾ " } else { "▸ " };
             let x = x0 + 2 * *depth as u16;
-            let color = match decor.dir(path) {
-                Some(d) => d.color(),
-                None if *ignored => FAINT,
-                None => MUTED,
+            let color = match (flagged.dir(path), decor.dir(path)) {
+                (Some(f), _) => f,
+                (None, Some(d)) => d.color(),
+                (None, None) if *ignored => FAINT,
+                (None, None) => MUTED,
             };
             c.put(x, y, &format!("{arrow}{name}/"), theme::fg(color).bg(bg));
         }
@@ -542,10 +554,11 @@ fn draw_row(
             ignored,
         } => {
             let mut x = x0 + 2 * *depth as u16;
-            let color = match decor.file(path) {
-                Some(d) => d.color(),
-                None if *ignored => MUTED,
-                None => FG,
+            let color = match (flagged.file(path), decor.file(path)) {
+                (Some(f), _) => f,
+                (None, Some(d)) => d.color(),
+                (None, None) if *ignored => MUTED,
+                (None, None) => FG,
             };
             for (i, ch) in name.chars().enumerate() {
                 let style = if hits.contains(&i) {
