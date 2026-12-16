@@ -66,7 +66,7 @@ fn i_edits_a_kept_side_and_esc_in_normal_mode_keeps_it_as_one_undo_step() {
     press(&mut r, "<esc>");
     assert_eq!(r.mode(), None);
     assert_eq!(r.session.conflict_text(0), "xr\n");
-    press(&mut r, "u");
+    press(&mut r, "<C-z>");
     assert_eq!(r.session.conflict_text(0), "r\n");
 }
 

@@ -35,10 +35,11 @@
     ["a\n  [b]", "Ox<esc>", "a\n  x[\n]  b"],
     ["    a[b]", "a<ret>c<esc>", "    a[b\n    c]"]
   ],
-  "undo takes back a whole insert and redo puts it back": [
-    ["a[b]c", "iXY<esc>u", "a[b]c"],
+  "C-z takes back a whole insert, C-r puts it back, u and U do neither": [
+    ["a[b]c", "iXY<esc><C-z>", "a[b]c"],
+    ["a[b]c", "iXY<esc><C-z><C-r>", "aXY[b]c"],
     ["a[b]c", "iXY<esc>uU", "aXY[b]c"],
-    ["a[b]c", "i<esc>iX<esc>u", "a[b]c"]
+    ["a[b]c", "i<esc>iX<esc><C-z>", "a[b]c"]
   ],
   "word motions select what they move over": [
     ["let [a]rgv = 1", "w", "let [argv ]= 1"],
@@ -103,7 +104,7 @@
     ["[a]b\ncd", "xyp", "ab\n[ab\n]cd"],
     ["[a]b\ncd", "xyP", "[ab\n]ab\ncd"],
     ["[a]b\ncd", "xcz<esc>", "z[\n]cd"],
-    ["a[b]c", "du", "a[b]c"]
+    ["a[b]c", "d<C-z>", "a[b]c"]
   ],
   "replace case indent and join": [
     ["[ab]\nc", "r-", "[--]\nc"],
@@ -173,7 +174,7 @@
   ],
   "a counted edit undoes in one step": [
     ["[a]", "3>", "            [a]"],
-    ["[a]", "3>u", "[a]"]
+    ["[a]", "3><C-z>", "[a]"]
   ],
   "brackets and quotes type in pairs": [
     ["[a]", "a(<esc>", "[a(])"],
@@ -207,7 +208,7 @@
     ["abc\n[d]ef\n", "<A-C>", "[a]bc\n«d»ef\n"],
     ["[a]\nb\n", "CC", "«a»\n[b]\n"],
     ["[a]\nb\nc\n", "CCiX<esc>", "X«a»\nX«b»\nX[c]\n"],
-    ["[a]\nb\n", "CiX<esc>u", "«a»\n[b]\n"],
+    ["[a]\nb\n", "CiX<esc><C-z>", "«a»\n[b]\n"],
     ["[a]\nb\n", "CAX<esc>", "aX«\n»bX[\n]"],
     ["«a»b[c]", ",", "ab[c]"],
     ["«a»b[c]", "<A-,>", "[a]bc"],
@@ -215,7 +216,7 @@
     ["[a]b«c»", "(", "«a»b[c]"],
     ["[a]b«c»d", "d", "[b]«d»"],
     ["[a] «b»", "yp", "a[a] b«b»"],
-    ["[a]«b»", "~u", "[a]«b»"],
+    ["[a]«b»", "~<C-z>", "[a]«b»"],
     ["[a]b«c»d", "~", "[A]b«C»d"],
     ["[a]\n«b»\n", ";x", "[a\n]«b\n»"],
     ["«a»b\n[c]d\n", "w", "«ab»\n[cd]\n"],
@@ -230,7 +231,7 @@
     ["[a]b c", "cX<esc>w.", "XbX[c]"],
     ["[a]\nb", "ox<esc>j.", "a\nx\nb\n[x]"],
     ["[a]", "AX<esc>3.", "aXXX[X]"],
-    ["[a]", "AX<esc>3.u", "aXX[X]"],
+    ["[a]", "AX<esc>3.<C-z>", "aXX[X]"],
     ["[a]\nb", "CAX<bs>Y<esc>.", "aYY«\n»bY[Y]"],
     ["[a]b", "a(<esc>l.", "a([b(])"]
   ],
@@ -305,7 +306,7 @@
     ["a[b]\nc", "]<space>", "a[b]\n\nc"],
     ["a[b]\nc", "[<space>", "\na[b]\nc"],
     ["a[b]\nc", "2]<space>", "a[b]\n\n\nc"],
-    ["a[b]\nc", "]<space>u", "a[b]\nc"],
+    ["a[b]\nc", "]<space><C-z>", "a[b]\nc"],
     ["a[b]\r\nc", "]<space>", "a[b]\r\n\r\nc"],
     ["a[b]\r\nc", "[<space>", "\r\na[b]\r\nc"],
     ["a\n[b]", "]<space>", "a\n[b]\n\n"],

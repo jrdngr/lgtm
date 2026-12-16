@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(press(&mut e, "<C-o>").1, 52);
         let b = e.current().unwrap();
         assert_eq!(b.slice(b.sel.head, b.sel.head + 3), "x49");
-        press(&mut e, "ggu");
+        press(&mut e, "gg<C-z>");
         assert_eq!(press(&mut e, "<C-o>").1, 49);
     }
 

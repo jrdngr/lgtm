@@ -147,9 +147,9 @@ fn markdown_enter_continues_lists_only_in_markdown_files() {
 }
 
 #[test]
-fn markdown_space_x_toggles_a_checkbox_and_u_takes_it_back() {
+fn markdown_space_x_toggles_a_checkbox_and_undo_takes_it_back() {
     assert_eq!(md("a.md", "- [ ] a\n", 6, "<space>x").0, "- [x] a\n");
-    assert_eq!(md("a.md", "- [ ] a\n", 6, "<space>xu").0, "- [ ] a\n");
+    assert_eq!(md("a.md", "- [ ] a\n", 6, "<space>x<C-z>").0, "- [ ] a\n");
     assert_eq!(md("a.txt", "- [ ] a\n", 6, "<space>x").0, "- [ ] a\n");
 }
 

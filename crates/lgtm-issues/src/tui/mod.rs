@@ -408,6 +408,7 @@ impl Issues {
     fn list_key(&mut self, key: KeyEvent) {
         let rows = self.rows();
         let row = rows.get(self.sel).cloned();
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char('j') | KeyCode::Down => self.move_sel(1),
             KeyCode::Char('k') | KeyCode::Up => self.move_sel(-1),
@@ -427,8 +428,8 @@ impl Issues {
                 _ => {}
             },
             KeyCode::Char('s') => self.status_for = row.and_then(|r| r.issue()),
-            KeyCode::Char('u') => self.undo(false),
-            KeyCode::Char('U') => self.undo(true),
+            KeyCode::Char('z') if ctrl => self.undo(false),
+            KeyCode::Char('r') if ctrl => self.undo(true),
             KeyCode::Char('n') => self.prompt = Some((Ask::New, Input::default())),
             KeyCode::Char('/') => {
                 let mut input = Input::default();
@@ -506,6 +507,7 @@ impl Issues {
             return;
         };
         let id = v.id;
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char('e') => {
                 if let Ok(path) = self.folder.path(id) {
@@ -513,8 +515,8 @@ impl Issues {
                 }
             }
             KeyCode::Char('s') => self.status_for = Some(id),
-            KeyCode::Char('u') => self.undo(false),
-            KeyCode::Char('U') => self.undo(true),
+            KeyCode::Char('z') if ctrl => self.undo(false),
+            KeyCode::Char('r') if ctrl => self.undo(true),
             KeyCode::Enter => {
                 let next = self
                     .issue(id)
@@ -615,7 +617,7 @@ impl Issues {
                     ("Enter", "open", false),
                     ("n", "new", false),
                     ("s", "status", false),
-                    ("u U", "undo redo", false),
+                    ("C-z C-r", "undo redo", false),
                     ("/", "filter", !self.filter.is_empty()),
                     ("Space", "menu", false),
                 ];
@@ -651,7 +653,7 @@ impl Issues {
                 hints.extend([
                     ("e", "edit", false),
                     ("s", "status", false),
-                    ("u U", "undo redo", false),
+                    ("C-z C-r", "undo redo", false),
                     ("Esc", "list", false),
                 ]);
                 (Some(("ISS", AMBER)), hints)

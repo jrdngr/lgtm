@@ -56,7 +56,7 @@ impl Resolver {
                 _ => vec![
                     ("i", "insert", false),
                     ("Esc", "done", false),
-                    ("u U", "undo", false),
+                    ("C-z C-r", "undo", false),
                 ],
             };
         }
@@ -76,7 +76,7 @@ impl Resolver {
             ("J K", "reorder", false),
             ("i", "edit", false),
             ("o", "original", false),
-            ("u U", "undo", false),
+            ("C-z C-r", "undo", false),
             ("space", "menu", false),
             (":w", "save", false),
             (":q!", "discard", false),

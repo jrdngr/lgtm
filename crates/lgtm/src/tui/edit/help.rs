@@ -86,7 +86,7 @@ const EDIT: &[(&str, &str)] = &[
     ("] space  [ space", "blank line below, above"),
     ("~", "toggle case"),
     (".", "repeat last insert"),
-    ("u U", "undo, redo"),
+    ("C-z C-r", "undo, redo"),
     ("m s", "add surround"),
     ("m d  m r", "delete, replace surround"),
     ("space c", "toggle comment"),

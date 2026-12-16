@@ -188,7 +188,7 @@ pub fn help_groups() -> Vec<Group> {
             &[
                 ("r f", "review, flag file or folder"),
                 ("R F", "review, flag hunk"),
-                ("u U", "undo, redo"),
+                ("C-z C-r", "undo, redo"),
                 ("space r", "hide reviewed files"),
             ],
         ),
@@ -690,6 +690,8 @@ impl Review {
             KeyCode::Esc | KeyCode::Enter if self.in_list => self.set_in_list(false),
             KeyCode::Char('j') | KeyCode::Down if self.in_list => self.list_step(1),
             KeyCode::Char('k') | KeyCode::Up if self.in_list => self.list_step(-1),
+            KeyCode::Char('z') if ctrl => self.undo(store),
+            KeyCode::Char('r') if ctrl => self.redo(store),
             KeyCode::Char(c @ ('r' | 'f')) if self.in_list => self.list_mark(c, store),
             KeyCode::Char('o') if alt && !self.in_list => self.grow(),
             KeyCode::Char('i') if alt && !self.in_list => self.shrink(),
@@ -712,8 +714,6 @@ impl Review {
             KeyCode::Char('M') => self.jump_item(false),
             KeyCode::Char('h') | KeyCode::Left => self.scroll_side(-4),
             KeyCode::Char('l') | KeyCode::Right => self.scroll_side(4),
-            KeyCode::Char('u') => self.undo(store),
-            KeyCode::Char('U') => self.redo(store),
             KeyCode::Char('v') if !self.in_list => self.start_select(),
             KeyCode::Char('/') if !self.in_list => self.start_search(""),
             KeyCode::Enter => match self.current() {
@@ -880,7 +880,7 @@ impl Review {
             hints.extend([
                 ("d", "delete", false),
                 ("C", resolve, false),
-                ("u U", "undo", false),
+                ("C-z C-r", "undo", false),
                 ("]c [c", "comment", false),
                 ("?", "keys", false),
             ]);

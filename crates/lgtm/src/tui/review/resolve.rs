@@ -61,14 +61,14 @@ impl Review {
 #[cfg(test)]
 mod tests {
     use lgtm_core::anchor::Side;
-    use ratatui::crossterm::event::KeyCode;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use super::super::tests::{press, review};
     use super::*;
     use crate::agent::Request;
 
     #[test]
-    fn c_resolves_a_comment_which_stays_until_the_cursor_leaves_and_u_undoes_it() {
+    fn c_resolves_a_comment_which_stays_until_the_cursor_leaves_and_undo_takes_it_back() {
         let mut store = Store::in_memory();
         let mut r = review();
         store.add_agent_comment(&comment("why?")).unwrap();
@@ -95,7 +95,10 @@ mod tests {
         r.show_resolved = false;
         press(&mut r, KeyCode::Char('k'));
         assert_eq!(on(&r), None);
-        r.key(key('u'), Some(&mut store));
+        r.key(
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+            Some(&mut store),
+        );
         assert!(!r.comment(1).unwrap().done);
         assert!(on(&r).is_some());
     }

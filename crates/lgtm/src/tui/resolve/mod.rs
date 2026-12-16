@@ -25,7 +25,7 @@ pub fn help_groups() -> Vec<Group> {
                 ("J K", "move the side down, up"),
                 ("i", "edit the side; Esc twice to finish"),
                 ("o", "edited, original"),
-                ("u U", "undo, redo"),
+                ("C-z C-r", "undo, redo"),
             ],
         ),
         Group::new(
@@ -276,11 +276,11 @@ impl Resolver {
                     self.act(changed);
                 }
             }
-            KeyCode::Char('u') => {
+            KeyCode::Char('z') if ctrl => {
                 let changed = self.session.undo();
                 self.act(changed);
             }
-            KeyCode::Char('U') => {
+            KeyCode::Char('r') if ctrl => {
                 let changed = self.session.redo();
                 self.act(changed);
             }
