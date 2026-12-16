@@ -267,7 +267,26 @@ impl FileTree {
         self.select(path);
     }
 
-    fn select(&mut self, path: &str) {
+    /// The folders open, by path.
+    pub fn open_folders(&self) -> Vec<String> {
+        self.open.iter().cloned().collect()
+    }
+
+    /// Opens just the folders `dirs`, keeping the cursor on its path.
+    pub fn set_open_folders(&mut self, dirs: &[String]) {
+        let at = self.selected().map(str::to_string);
+        self.open = dirs.iter().cloned().collect();
+        for dir in dirs {
+            self.read(dir);
+        }
+        self.rebuild();
+        if let Some(path) = at {
+            self.select(&path);
+        }
+    }
+
+    /// Puts the cursor on `path` when it shows.
+    pub fn select(&mut self, path: &str) {
         if let Some(i) = self.rows.iter().position(|r| r.path() == path) {
             self.sel = i;
         }

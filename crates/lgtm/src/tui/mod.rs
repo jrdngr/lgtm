@@ -21,6 +21,7 @@ mod plain;
 mod plain_issues;
 mod resolve;
 pub mod review;
+mod session;
 mod settings;
 mod side;
 mod term;
@@ -138,7 +139,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
     let snapshots = Arc::new(AtomicBool::new(false));
     let watcher = loader.watch(&root, snapshots.clone()).ok();
     let mut app = App {
-        root,
+        root: root.clone(),
         loader,
         _watcher: watcher,
         _inbox: inbox,
@@ -168,6 +169,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
         folders: None,
         switch_to: None,
         notes: None,
+        session: session::Keeper::new(&root),
     };
     app.buffers.files = app.settings.files;
     app.buffers.files_width = app.settings.editor_files_width;
@@ -176,12 +178,16 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
     app.buffers.render_markdown = app.settings.render_markdown;
     app.drawer.picker.git = app.loader.is_git();
     app.buffers.set_heat_on(app.settings.heat);
+    if let Some(s) = app.session.load() {
+        app.buffers.resume(&s);
+    }
     app.loader.log();
     app.loader.files(&app.root);
     app.loader.decor();
     app.loader.workspace_name(&app.root);
     match start {
-        Start::Editor => app.buffers.browse(),
+        Start::Editor if app.buffers.current().is_none() => app.buffers.browse(),
+        Start::Editor => {}
         Start::Issues => app.show_issues(Some(&cwd)),
         Start::Conflicts => {
             let names = match app.loader.conflicted() {
@@ -213,7 +219,8 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
                         return 1;
                     }
                 }
-                None => app.buffers.browse(),
+                None if app.buffers.current().is_none() => app.buffers.browse(),
+                None => {}
             }
             app.screen = Screen::Editor;
         }
@@ -221,6 +228,7 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
     let mut term = Term::start();
     let result = app.run(&mut term, &rx);
     term.stop();
+    app.session.keep(app.buffers.session());
     if let Some(to) = app.switch_to.take() {
         let from = std::mem::take(&mut app.root);
         drop(app);
@@ -299,6 +307,8 @@ struct App {
     switch_to: Option<PathBuf>,
     /// The notes, once `space n` made them.
     notes: Option<notes::Notes>,
+    /// The editor's open files and tree, kept for the next run here.
+    session: session::Keeper,
 }
 
 /// How often to look for another app's writes to the store.
@@ -464,6 +474,7 @@ impl App {
                 self.poll_store();
                 self.record_shown();
                 self.buffers.check_disk();
+                self.session.keep(self.buffers.session());
             }
             self.buffers.tick();
             if let Some(n) = self.notes.as_mut() {

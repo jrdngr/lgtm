@@ -20,6 +20,7 @@ mod prompt;
 mod reveal;
 mod scratch;
 mod scroll;
+mod session;
 mod signature;
 mod split;
 

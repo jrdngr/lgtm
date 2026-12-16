@@ -31,6 +31,10 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
     e.wrap = settings.editor_wrap;
     e.guides_on = settings.editor_guides;
     e.render_markdown = settings.render_markdown;
+    let mut session = super::session::Keeper::new(&root);
+    if let Some(s) = session.load() {
+        e.resume(&s);
+    }
     list_files(&root, tx.clone());
     git_decor(&root, tx.clone());
     // Without it, language servers, which leave watching to the editor, miss edits made
@@ -43,7 +47,8 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                 return 1;
             }
         }
-        None => e.browse(),
+        None if e.current().is_none() => e.browse(),
+        None => {}
     }
     let git = root.join(".git").exists();
     let mut term = Term::start();
@@ -217,6 +222,7 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
             if polled.elapsed() >= POLL {
                 polled = Instant::now();
                 e.check_disk();
+                session.keep(e.session());
             }
             e.tick();
             if std::mem::take(&mut e.saved) || refreshed.elapsed() >= super::REFRESH {
@@ -233,6 +239,7 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
         }
     })();
     term.stop();
+    session.keep(e.session());
     match result {
         Ok(()) => 0,
         Err(err) => {
