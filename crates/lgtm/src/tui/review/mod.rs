@@ -196,7 +196,7 @@ pub fn help_groups() -> Vec<Group> {
             "Comments",
             &[
                 ("c", "comment on the selected lines"),
-                ("a", "send the selected lines to an agent"),
+                ("space a", "send the selected lines to an agent"),
                 ("C", "resolve, reopen"),
                 ("d", "delete"),
                 ("Enter", "edit"),
@@ -216,7 +216,7 @@ pub fn help_groups() -> Vec<Group> {
         Group::new(
             "More",
             &[
-                ("space", "files, search, wrap, revisions, mode"),
+                ("space", "files, search, wrap, revisions, agent, mode"),
                 (":", "command"),
             ],
         ),
@@ -599,6 +599,7 @@ impl Review {
                 }
                 KeyCode::Char('/') => Outcome::Pick(Pick::Grep),
                 KeyCode::Char('j') => Outcome::Revisions,
+                KeyCode::Char('a') => self.send_to_agent(),
                 KeyCode::Char('m') => {
                     self.mode_menu = true;
                     Outcome::None
@@ -617,13 +618,6 @@ impl Review {
             return Outcome::None;
         }
         if self.selecting.is_some() {
-            if key.code == KeyCode::Char('a')
-                && !ctrl
-                && let Some(text) = self.selecting_lines().and_then(|r| self.mention(r))
-            {
-                self.selecting = None;
-                return Outcome::Mention(text);
-            }
             self.select_key(key);
             return Outcome::None;
         }
@@ -633,10 +627,10 @@ impl Review {
             }
             return Outcome::None;
         }
-        if !matches!(key.code, KeyCode::Char('J' | 'K' | 'c' | 'a' | 'e' | 'E')) {
+        if !matches!(key.code, KeyCode::Char('J' | 'K' | 'c' | 'e' | 'E')) {
             self.anchor = None;
         }
-        if !matches!(key.code, KeyCode::Char('c' | 'a' | 'e' | 'E')) {
+        if !matches!(key.code, KeyCode::Char('c' | 'e' | 'E')) {
             self.grown.clear();
         }
         if let KeyCode::Char(c) = key.code
@@ -692,14 +686,6 @@ impl Review {
                 _ => {}
             },
             KeyCode::Char('c') if !ctrl => self.start_comment(store.as_deref()),
-            KeyCode::Char('a') if !ctrl && !self.in_list => {
-                let range = self.selection().unwrap_or(self.cursor..=self.cursor);
-                self.anchor = None;
-                self.grown.clear();
-                if let Some(text) = self.mention(range) {
-                    return Outcome::Mention(text);
-                }
-            }
             KeyCode::Char(']') => self.next_comment(true),
             KeyCode::Char('[') => self.next_comment(false),
             KeyCode::Char('C') => self.toggle_resolved(store.as_deref()),

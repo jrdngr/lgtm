@@ -2,8 +2,8 @@
 
 use std::ops::RangeInclusive;
 
-use super::Review;
 use super::rows::Line;
+use super::{Outcome, Review};
 
 /// A row by hunk and index in the hunk.
 type HunkRow = (usize, usize);
@@ -106,6 +106,21 @@ impl Review {
         Some(b.line_of(b.sel.from())..=b.line_of(b.sel.to()))
     }
 
+    /// `space a`: sends the text selection's lines, else the selected lines or the cursor's.
+    pub(super) fn send_to_agent(&mut self) -> Outcome {
+        let range = self
+            .selecting_lines()
+            .or_else(|| self.selection())
+            .unwrap_or(self.cursor..=self.cursor);
+        let Some(text) = self.mention(range) else {
+            return Outcome::None;
+        };
+        self.selecting = None;
+        self.anchor = None;
+        self.grown.clear();
+        Outcome::Mention(text)
+    }
+
     /// Where the code rows on screen lines `range` are, one `path:lines` per hunk.
     pub(super) fn mention(&self, range: RangeInclusive<usize>) -> Option<String> {
         let mut hunks: Vec<((usize, usize), Vec<usize>)> = Vec::new();
@@ -171,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sends_where_the_picked_rows_are_per_hunk() {
+    fn space_a_sends_where_the_picked_rows_are_per_hunk() {
         use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
         let mut r = review();
         r.cursor = r
@@ -181,6 +196,7 @@ mod tests {
             .unwrap();
         press(&mut r, KeyCode::Char('e'));
         press(&mut r, KeyCode::Char('e'));
+        press(&mut r, KeyCode::Char(' '));
         let out = r.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE), None);
         let hunks = r.files[0].hunks.len();
         let one = "a.rs:1, and removed old line 1";
@@ -189,6 +205,25 @@ mod tests {
         };
         assert_eq!(text, vec![one; hunks].join("\n"));
         assert_eq!(r.selection(), None);
+    }
+
+    #[test]
+    fn space_a_while_selecting_text_sends_its_lines_and_stops_selecting() {
+        use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+        let mut r = review();
+        r.cursor = r
+            .lines
+            .iter()
+            .position(|l| matches!(l, Line::Code { .. }))
+            .unwrap();
+        press(&mut r, KeyCode::Char('v'));
+        press(&mut r, KeyCode::Char(' '));
+        let out = r.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE), None);
+        let Outcome::Mention(text) = out else {
+            panic!("no mention")
+        };
+        assert_eq!(text, "a.rs:1, and removed old line 1");
+        assert!(r.selecting.is_none());
     }
 
     #[test]

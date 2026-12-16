@@ -19,6 +19,7 @@ impl Review {
             ("/", "search"),
             ("w", "wrap"),
             ("j", "revisions"),
+            ("a", "send to agent"),
             ("m", "mode"),
         ]
         .into_iter()

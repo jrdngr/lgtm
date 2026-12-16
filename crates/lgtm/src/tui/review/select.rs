@@ -31,6 +31,7 @@ pub fn select_groups() -> Vec<Group> {
             "Selecting",
             &[
                 ("y", "copy"),
+                ("space a", "send to agent"),
                 ("v Esc", "stop"),
                 ("click", "move the cursor"),
                 ("Home End", "line start, end"),
