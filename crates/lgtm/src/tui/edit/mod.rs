@@ -369,14 +369,10 @@ impl Editor {
         self.sidebar.heat_on = on;
     }
 
-    /// Takes the repo's files, for the sidebar and `space f`.
+    /// Takes the repo's files, for the sidebar and `space o`.
     pub fn set_files(&mut self, listing: crate::tui::walk::Listing) {
         self.sidebar.set_listing(listing);
-        if self
-            .finder
-            .as_ref()
-            .is_some_and(|f| f.kind != Pick::OpenFiles)
-        {
+        if self.finder.is_some() {
             let paths = self.listed();
             if let Some(f) = self.finder.as_mut() {
                 f.set_paths(paths);
@@ -561,7 +557,7 @@ impl Editor {
                 self.open_prompt(prompt::Line::Command);
                 return;
             }
-            KeyCode::Char('a') => {
+            KeyCode::Char('n') => {
                 self.open_prompt(prompt::Line::New);
                 return;
             }
@@ -707,11 +703,6 @@ impl Editor {
             return;
         }
         let paths: Vec<(String, bool)> = match kind {
-            Pick::OpenFiles => self
-                .open
-                .iter()
-                .map(|o| (o.buf.name.clone(), o.buf.dirty()))
-                .collect(),
             Pick::Files | Pick::Grep => self.listed(),
             Pick::Found | Pick::Last => vec![],
         };
@@ -939,7 +930,7 @@ impl Editor {
                 mode::Press::Switch(to) => return self.switch(to),
                 mode::Press::Other(c) => {
                     match c {
-                        'e' if self.in_sidebar && !self.open.is_empty() => self.leave_sidebar(),
+                        'f' if self.in_sidebar && !self.open.is_empty() => self.leave_sidebar(),
                         'j' => return Outcome::Revisions,
                         'n' => return Outcome::Notes,
                         'O' => self.reveal(),
@@ -1556,13 +1547,13 @@ mod tests {
         let keys: Vec<String> = e.pending_menu().into_iter().map(|(k, _)| k).collect();
         assert_eq!(
             keys,
-            ["f", "o", "/", "'", "e", "b", "m", "n", "p", "j", "O", "d"]
+            ["o", "/", "'", "f", "b", "m", "n", "p", "j", "O", "d"]
         );
         press(&mut e, "c");
         assert_eq!(e.current().unwrap().text.to_string(), "# Title\n");
         press(&mut e, "<space>p");
         assert!(!e.previewing());
-        press(&mut e, "<space>p<space>e");
+        press(&mut e, "<space>p<space>f");
         assert!(e.in_sidebar);
     }
 
@@ -1619,7 +1610,7 @@ mod tests {
         }
         e.set_files(crate::tui::walk::list(dir.path()));
         let name = |e: &Editor| e.current().map(|b| b.name.clone()).unwrap();
-        press(&mut e, "<space>ftxt<down><A-ret>");
+        press(&mut e, "<space>otxt<down><A-ret>");
         let picked = name(&e);
         assert!(e.finder.is_some() && picked != "a.txt");
         press(&mut e, "<esc>");
@@ -1637,7 +1628,7 @@ mod tests {
             std::fs::write(dir.path().join(f), "x\n").unwrap();
         }
         e.set_files(crate::tui::walk::list(dir.path()));
-        press(&mut e, "<space>f");
+        press(&mut e, "<space>o");
         e.paste("c.txt");
         std::fs::remove_file(dir.path().join("c.txt")).unwrap();
         press(&mut e, "<ret>");
@@ -1651,13 +1642,13 @@ mod tests {
     }
 
     #[test]
-    fn space_e_moves_to_the_file_tree_where_folders_open_and_enter_opens_a_file() {
+    fn space_f_moves_to_the_file_tree_where_folders_open_and_enter_opens_a_file() {
         let (dir, mut e) = editor_on("one\n");
         std::fs::create_dir(dir.path().join("b")).unwrap();
         std::fs::write(dir.path().join("b/c.txt"), "see\n").unwrap();
         e.set_files(crate::tui::walk::list(dir.path()));
         e.sidebar.reveal("a.txt");
-        press(&mut e, "<space>ek");
+        press(&mut e, "<space>fk");
         assert_eq!(e.sidebar.selected(), Some("b"));
         press(&mut e, "lj");
         assert_eq!(e.sidebar.selected(), Some("b/c.txt"));
@@ -1668,7 +1659,7 @@ mod tests {
         assert_eq!(e.open[0].buf.text.to_string(), "one\n");
         press(&mut e, "d");
         assert_eq!(e.open[1].buf.text.to_string(), "ee\n");
-        press(&mut e, "<space>e<esc>");
+        press(&mut e, "<space>f<esc>");
         assert_eq!(e.sidebar.selected(), Some("b/c.txt"));
     }
 
@@ -1708,7 +1699,7 @@ mod tests {
     }
 
     #[test]
-    fn with_no_file_open_keys_stay_in_the_sidebar_where_a_makes_a_file_in_its_folder() {
+    fn with_no_file_open_keys_stay_in_the_sidebar_where_n_makes_a_file_in_its_folder() {
         let (dir, mut e) = editor_on("one\n");
         std::fs::create_dir(dir.path().join("b")).unwrap();
         std::fs::write(dir.path().join("b/c.txt"), "see\n").unwrap();
@@ -1717,7 +1708,7 @@ mod tests {
         press(&mut e, "<esc>");
         assert!(e.in_sidebar);
         e.sidebar.reveal("b/c.txt");
-        press(&mut e, "a");
+        press(&mut e, "n");
         assert_eq!(e.prompt().map(|(line, _)| line), Some("new: b/".into()));
         press(&mut e, "new/d.txt<ret>");
         let made = dir.path().join("b/new/d.txt");
@@ -1726,9 +1717,9 @@ mod tests {
         assert!(!e.in_sidebar);
         assert!(e.sidebar.files().any(|p| p == "b/new/d.txt"));
         // An existing file opens as it is.
-        press(&mut e, "<space>e");
+        press(&mut e, "<space>f");
         e.sidebar.reveal("a.txt");
-        press(&mut e, "aa.txt<ret>");
+        press(&mut e, "na.txt<ret>");
         assert_eq!(
             e.current().map(|b| b.text.to_string()),
             Some("one\n".into())
@@ -1741,15 +1732,15 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("src/sub")).unwrap();
         std::fs::write(dir.path().join("src/sub/c.txt"), "").unwrap();
         e.set_files(crate::tui::walk::list(dir.path()));
-        press(&mut e, "<space>e");
+        press(&mut e, "<space>f");
         e.sidebar.reveal("src/sub/c.txt");
-        press(&mut e, "a<bs><bs><bs><bs>x.txt<ret>");
+        press(&mut e, "n<bs><bs><bs><bs>x.txt<ret>");
         assert!(dir.path().join("src/x.txt").is_file());
-        press(&mut e, "<space>e");
+        press(&mut e, "<space>f");
         e.sidebar.reveal("src/sub/c.txt");
         press(
             &mut e,
-            &format!("a{}y.txt<ret>", "<bs>".repeat("src/sub/".len())),
+            &format!("n{}y.txt<ret>", "<bs>".repeat("src/sub/".len())),
         );
         assert!(dir.path().join("y.txt").is_file());
         assert_eq!(e.current().map(|b| b.name.as_str()), Some("y.txt"));

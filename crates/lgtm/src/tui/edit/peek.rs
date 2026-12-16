@@ -27,8 +27,6 @@ pub struct Opened<'a> {
     pub name: &'a str,
     pub version: u64,
     pub text: &'a Rope,
-    /// The cursor's line, from 0.
-    pub cursor: usize,
 }
 
 struct Text {
@@ -195,7 +193,6 @@ mod tests {
             name: "a.txt",
             version: 3,
             text: &edited,
-            cursor: 0,
         };
         let mut screen = Screen::empty(area);
         let at = Some(0);

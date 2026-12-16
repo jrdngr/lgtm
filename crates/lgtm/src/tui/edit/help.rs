@@ -93,12 +93,11 @@ const EDIT: &[(&str, &str)] = &[
 ];
 
 const FILES: &[(&str, &str)] = &[
-    ("space f", "files"),
-    ("space o", "open files"),
+    ("space o", "files"),
     ("g n  g p", "next, previous open file"),
     ("space /", "search files"),
     ("space '", "last list"),
-    ("space e", "file tree"),
+    ("space f", "file tree"),
     ("space b", "toggle file tree"),
     ("space O", "reveal in Finder"),
     ("C-w v  C-w s", "split right, below"),

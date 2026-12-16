@@ -17,9 +17,9 @@ impl Review {
             return vec![];
         }
         [
-            ("f", "files"),
+            ("o", "files"),
             ("b", "file list"),
-            ("e", "focus file list"),
+            ("f", "focus file list"),
             ("r", "hide reviewed"),
             ("/", "search"),
             ("w", "wrap"),
@@ -68,7 +68,7 @@ mod tests {
     }
 
     #[test]
-    fn space_m_e_goes_to_the_editor_on_the_cursors_line_space_j_opens_revisions_and_space_f_picks_a_file()
+    fn space_m_e_goes_to_the_editor_on_the_cursors_line_space_j_opens_revisions_and_space_o_picks_a_file()
      {
         let mut r = review();
         key(&mut r, ' ');
@@ -83,7 +83,7 @@ mod tests {
         key(&mut r, 'm');
         assert!(matches!(key(&mut r, 'r'), Outcome::None));
         key(&mut r, ' ');
-        assert!(matches!(key(&mut r, 'f'), Outcome::Pick(Pick::Files)));
+        assert!(matches!(key(&mut r, 'o'), Outcome::Pick(Pick::Files)));
     }
 
     #[test]

@@ -68,7 +68,7 @@ mod tests {
         e.set_files(crate::tui::walk::list(dir.path()));
         assert_eq!(e.reveal_target(), dir.path().join("a.txt"));
         e.sidebar.reveal("a.txt");
-        press(&mut e, "<space>ek");
+        press(&mut e, "<space>fk");
         assert_eq!(e.reveal_target(), dir.path().join("b"));
         press(&mut e, "lj");
         assert_eq!(e.reveal_target(), dir.path().join("b/c.txt"));

@@ -144,7 +144,7 @@ impl Review {
             let (files, divider, rest) = crate::tui::side::split(body, list);
             self.draw_list(c, files);
             for y in body.top()..body.bottom() {
-                c.put(divider, y, "│", theme::fg(HAIR).bg(BG));
+                c.put(divider, y, "│", crate::tui::side::divider(self.in_list));
             }
             diff = rest;
         }

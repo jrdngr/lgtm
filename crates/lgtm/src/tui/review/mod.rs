@@ -216,7 +216,7 @@ pub fn help_groups() -> Vec<Group> {
         Group::new(
             "Files",
             &[
-                ("Tab  space e", "file list"),
+                ("Tab  space f", "file list"),
                 ("Enter", "fold file, open folder"),
                 ("C-w < >", "file list width"),
                 ("t", "side by side"),
@@ -609,7 +609,7 @@ impl Review {
         }
         if std::mem::take(&mut self.space) {
             return match key.code {
-                KeyCode::Char('f') => Outcome::Pick(Pick::Files),
+                KeyCode::Char('o') => Outcome::Pick(Pick::Files),
                 KeyCode::Char('b') => {
                     self.show_list = !self.show_list;
                     self.set_in_list(false);
@@ -619,7 +619,7 @@ impl Review {
                 KeyCode::Char('j') => Outcome::Revisions,
                 KeyCode::Char('n') => Outcome::Notes,
                 KeyCode::Char('a') => self.send_to_agent(),
-                KeyCode::Char('e') => {
+                KeyCode::Char('f') => {
                     self.show_list = true;
                     self.set_in_list(true);
                     Outcome::None

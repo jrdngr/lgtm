@@ -21,6 +21,13 @@ pub fn toggle() {
     super::settings::save(&super::settings::load_file());
 }
 
+/// The divider beside the files: the accent while keys go to them.
+pub fn divider(focused: bool) -> ratatui::style::Style {
+    use lgtm_tui_kit::theme;
+    let color = if focused { theme::ACCENT } else { theme::HAIR };
+    theme::fg(color).bg(theme::BG)
+}
+
 /// `area` split into the files pane `files` wide, the column of the divider between, and
 /// the rest, with the files on their side.
 pub fn split(area: Rect, files: u16) -> (Rect, u16, Rect) {

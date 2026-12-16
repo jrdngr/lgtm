@@ -139,7 +139,7 @@ impl Finder {
 
     /// Takes in ignored files, or leaves them out again.
     fn toggle_ignored(&mut self) {
-        if matches!(self.kind, Pick::OpenFiles | Pick::Found) {
+        if self.kind == Pick::Found {
             return;
         }
         match self.listed.take() {
@@ -183,17 +183,15 @@ impl Finder {
         self.sel = 0;
         self.top = 0;
         self.items = match self.kind {
-            Pick::Files | Pick::OpenFiles if self.query.text().trim().is_empty() => self
+            Pick::Files if self.query.text().trim().is_empty() => self
                 .all
                 .iter()
                 .map(|(p, dirty)| item(p, None, String::new(), vec![], *dirty))
                 .collect(),
-            Pick::Files | Pick::OpenFiles => {
-                fuzzy::rank(self.query.text(), self.all.iter(), |(p, _)| p)
-                    .into_iter()
-                    .map(|((p, dirty), m)| item(p, None, String::new(), m.positions, *dirty))
-                    .collect()
-            }
+            Pick::Files => fuzzy::rank(self.query.text(), self.all.iter(), |(p, _)| p)
+                .into_iter()
+                .map(|((p, dirty), m)| item(p, None, String::new(), m.positions, *dirty))
+                .collect(),
             Pick::Grep => self.grep(),
             Pick::Last => vec![],
             Pick::Found => {
@@ -320,11 +318,7 @@ impl Finder {
             return;
         };
         let opened = open.iter().find(|o| o.name == it.path);
-        let line = match it.line {
-            Some(l) => Some(l.saturating_sub(1) as usize),
-            None if self.kind == Pick::OpenFiles => opened.map(|o| o.cursor),
-            None => None,
-        };
+        let line = it.line.map(|l| l.saturating_sub(1) as usize);
         let side = Rect::new(x0 + list.width, y0, w - list.width, h);
         self.peek.draw(c, side, &self.root, &it.path, line, opened);
     }
@@ -339,10 +333,7 @@ impl Finder {
         let w = (area.width * share / 5)
             .max(60)
             .min(area.width.saturating_sub(2));
-        let rows = match self.kind {
-            Pick::OpenFiles => self.items.len().max(1) as u16,
-            _ => (area.height / 2).max(4),
-        };
+        let rows = (area.height / 2).max(4);
         let h = (rows + 4).min(area.height);
         let x0 = area.x + (area.width - w) / 2;
         let y0 = area.y + (area.height - h) / 2;

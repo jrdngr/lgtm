@@ -11,7 +11,7 @@ use super::peek::Opened;
 use super::{Editor, Open};
 use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::gutter::{self, Mark};
-use crate::edit::keymap::{self, Pick};
+use crate::edit::keymap;
 use crate::edit::keys::Mode;
 use crate::edit::pairs;
 use crate::edit::wrap::{column, place, row_starts};
@@ -19,7 +19,7 @@ use crate::tui::flow::Piece;
 use crate::tui::keybar::Hint;
 use crate::tui::paint::Canvas;
 use crate::tui::theme::{
-    self, ACCENT, AMBER, BG, CYAN, FAINT, FG, GREEN, HAIR, MATCH, MUTED, PANEL, RED, SEL,
+    self, ACCENT, AMBER, BG, CYAN, FAINT, FG, GREEN, MATCH, MUTED, PANEL, RED, SEL,
 };
 use crate::tui::width;
 
@@ -110,9 +110,7 @@ impl Editor {
     pub fn hints(&self) -> Vec<Hint<'static>> {
         if let Some(f) = self.finder.as_ref() {
             let mut hints = vec![("↑ ↓", "move", false), ("Enter", "open", false)];
-            if f.kind != Pick::OpenFiles {
-                hints.push(("A-i", "ignored", f.with_ignored()));
-            }
+            hints.push(("A-i", "ignored", f.with_ignored()));
             hints.push(("C-t", "preview", f.peeking()));
             hints.push(("Esc", "close", false));
             return hints;
@@ -122,7 +120,7 @@ impl Editor {
                 ("↑ ↓", "move", false),
                 ("← →", "close, open", false),
                 ("Enter", "open", false),
-                ("a", "new file", false),
+                ("n", "new file", false),
                 ("space", "menu", false),
                 (":", "command", false),
             ];
@@ -166,7 +164,7 @@ impl Editor {
         if self.leader.active() {
             let mut extra = vec![];
             if self.in_sidebar && !self.open.is_empty() {
-                extra.push(('e', "file tree"));
+                extra.push(('f', "file tree"));
             }
             extra.push(('j', "revisions"));
             extra.push(('n', "notes"));
@@ -232,7 +230,7 @@ impl Editor {
         );
         crate::tui::heat::mark(c, end, body.y, self.sidebar.heat_on);
         for y in body.y..body.bottom() {
-            c.put(divider, y, "│", theme::fg(HAIR).bg(BG));
+            c.put(divider, y, "│", crate::tui::side::divider(self.in_sidebar));
         }
         rest
     }
@@ -250,7 +248,6 @@ impl Editor {
                     name: &o.buf.name,
                     version: o.buf.version,
                     text: &o.buf.text,
-                    cursor: o.buf.line_of(o.buf.sel.head),
                 })
                 .collect();
             f.draw(c, full, &open);

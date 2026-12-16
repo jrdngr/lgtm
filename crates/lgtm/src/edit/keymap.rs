@@ -1,5 +1,5 @@
 //! The one key table: which keys run which command in which modes. Keys are names joined by
-//! spaces, like `g g`, `space f` or `C-d`.
+//! spaces, like `g g`, `space o` or `C-d`.
 
 use lgtm_tui_kit::mode::Mode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -350,7 +350,6 @@ pub enum Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     Files,
-    OpenFiles,
     /// Lines of the repo's files that hold some text.
     Grep,
     /// Places a language server found: references, or problems.
@@ -547,11 +546,10 @@ pub const BINDS: &[Bind] = &[
     b("space z R", Fold(Fold::OpenAll), Both, "open all"),
     b("space z m", Fold(Fold::CloseLevel), Both, "close a level"),
     b("space z r", Fold(Fold::OpenLevel), Both, "open a level"),
-    b("space f", Pick(Pick::Files), Both, "files"),
-    b("space o", Pick(Pick::OpenFiles), Both, "open files"),
+    b("space o", Pick(Pick::Files), Both, "files"),
     b("space /", Pick(Pick::Grep), Both, "search"),
     b("space '", Pick(Pick::Last), Both, "last list"),
-    b("space e", Sidebar, Both, "file tree"),
+    b("space f", Sidebar, Both, "file tree"),
     b("space b", ToggleSidebar, Both, "toggle file tree"),
     b("space w", ToggleWrap, Both, "toggle word wrap"),
     b("space i", ToggleGuides, Both, "toggle indent guides"),

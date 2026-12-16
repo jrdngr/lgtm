@@ -15,7 +15,7 @@ const NOTE_ONLY: &[&str] = &["space y", "space A"];
 
 /// The `space` keys the notes leave out.
 const FILE_ONLY: &[&str] = &[
-    "space f", "space o", "space /", "space '", "space e", "space b", "space O", "space m",
+    "space o", "space /", "space '", "space f", "space b", "space O", "space m",
 ];
 
 impl Editor {
