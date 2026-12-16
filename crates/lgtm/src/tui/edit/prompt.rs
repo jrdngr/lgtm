@@ -17,7 +17,7 @@ pub enum Line {
     Matches {
         split: bool,
     },
-    /// A new file's path, from the sidebar's folder.
+    /// A new file's path from the root, starting at the sidebar's folder.
     New,
 }
 
@@ -74,6 +74,11 @@ impl Editor {
             if let Some(s) = self.keys.search.as_deref() {
                 self.history.patterns.push(s);
             }
+        }
+        if line == Line::New
+            && let Some(dir) = self.sidebar.selected_dir()
+        {
+            p.input.set(&format!("{dir}/"));
         }
         self.prompt = Some(p);
     }

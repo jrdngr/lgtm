@@ -244,16 +244,16 @@ impl Editor {
         Outcome::None
     }
 
-    /// Makes the file `path` in the sidebar's folder, with the folders it needs, and opens
-    /// it. A file that's there already just opens.
+    /// Makes the file `path`, from the root, with the folders it needs, and opens it. A file
+    /// that's there already just opens.
     pub(super) fn new_file(&mut self, path: &str) {
         if path.is_empty() || path.ends_with('/') {
             return;
         }
-        let name = match self.sidebar.selected_dir() {
-            _ if Path::new(path).is_absolute() => self.name_of(path),
-            Some(dir) => format!("{dir}/{path}"),
-            None => path.to_string(),
+        let name = if Path::new(path).is_absolute() {
+            self.name_of(path)
+        } else {
+            path.to_string()
         };
         let full = self.root.join(&name);
         let made = full

@@ -1717,7 +1717,9 @@ mod tests {
         press(&mut e, "<esc>");
         assert!(e.in_sidebar);
         e.sidebar.reveal("b/c.txt");
-        press(&mut e, "anew/d.txt<ret>");
+        press(&mut e, "a");
+        assert_eq!(e.prompt().map(|(line, _)| line), Some("new: b/".into()));
+        press(&mut e, "new/d.txt<ret>");
         let made = dir.path().join("b/new/d.txt");
         assert_eq!(std::fs::read_to_string(&made).unwrap(), "");
         assert_eq!(e.current().map(|b| b.name.as_str()), Some("b/new/d.txt"));
@@ -1731,6 +1733,26 @@ mod tests {
             e.current().map(|b| b.text.to_string()),
             Some("one\n".into())
         );
+    }
+
+    #[test]
+    fn a_path_cut_back_from_the_sidebars_folder_makes_the_file_higher_up() {
+        let (dir, mut e) = editor_on("one\n");
+        std::fs::create_dir_all(dir.path().join("src/sub")).unwrap();
+        std::fs::write(dir.path().join("src/sub/c.txt"), "").unwrap();
+        e.set_files(crate::tui::walk::list(dir.path()));
+        press(&mut e, "<space>e");
+        e.sidebar.reveal("src/sub/c.txt");
+        press(&mut e, "a<bs><bs><bs><bs>x.txt<ret>");
+        assert!(dir.path().join("src/x.txt").is_file());
+        press(&mut e, "<space>e");
+        e.sidebar.reveal("src/sub/c.txt");
+        press(
+            &mut e,
+            &format!("a{}y.txt<ret>", "<bs>".repeat("src/sub/".len())),
+        );
+        assert!(dir.path().join("y.txt").is_file());
+        assert_eq!(e.current().map(|b| b.name.as_str()), Some("y.txt"));
     }
 
     #[test]
