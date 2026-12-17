@@ -41,6 +41,16 @@
     ["a[b]c", "iXY<esc>uU", "aXY[b]c"],
     ["a[b]c", "i<esc>iX<esc><C-z>", "a[b]c"]
   ],
+  "C-z and C-r step through history while inserting": [
+    ["a[b]c", "iXY<C-z>", "a|bc"],
+    ["a[b]c", "iXY<C-z><C-r>", "aXY|bc"],
+    ["a[b]c", "iXY<C-z>Z<esc><C-z>", "a[b]c"],
+    ["a[b]c", "iXY<C-z>Z<C-r>", "aZ|bc"],
+    ["a[b]c", "iX<esc>iY<C-z><C-z>", "a|bc"],
+    ["a[b]c", "iX<esc><C-z>i<C-r>", "aX|bc"],
+    ["a[b]c", "iX<esc>lia<C-z>b<esc>l.", "aXbbX[c]"],
+    ["[a]«b»", "iX<C-z>", "|a¦b"]
+  ],
   "word motions select what they move over": [
     ["let [a]rgv = 1", "w", "let [argv ]= 1"],
     ["x = [1]\nfoo", "w", "x = 1\n[foo]"],

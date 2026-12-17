@@ -311,7 +311,7 @@ impl Editor {
     /// After a key in insert mode: narrows the menu to what's typed, or asks for one when a
     /// word grows long enough or the server's trigger char was typed.
     pub(super) fn after_insert_key(&mut self, key: &KeyEvent) {
-        if self.keys.mode != Mode::Insert {
+        if self.keys.mode != Mode::Insert || crate::edit::keymap::undo_key(key).is_some() {
             self.menu = None;
             self.close_signature();
             return;

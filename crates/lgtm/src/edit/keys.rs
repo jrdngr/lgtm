@@ -222,6 +222,11 @@ impl Keys {
 
     pub fn press(&mut self, b: &mut Buffer, key: KeyEvent, view: View) -> Action {
         if self.mode == Mode::Insert {
+            if let Some(back) = keymap::undo_key(&key) {
+                self.step_inserting(b, back);
+                return Action::None;
+            }
+            b.edit_starts();
             self.recorded(Entry::Key(key));
             let action = self.each(b, false, |k, b| {
                 k.insert_key(b, key);
@@ -735,6 +740,7 @@ impl Keys {
     /// Puts `text` in: at the cursor while inserting, else after the selection.
     pub fn put_text(&mut self, b: &mut Buffer, text: &str) {
         if self.mode == Mode::Insert {
+            b.edit_starts();
             self.each(b, false, |_, b| {
                 let at = b.sel.head;
                 let text = indent::pasted(b, at, text);

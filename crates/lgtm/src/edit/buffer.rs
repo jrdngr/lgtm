@@ -121,6 +121,8 @@ pub struct Buffer {
     pub version: u64,
     undo: Vec<State>,
     redo: Vec<State>,
+    /// What the next edit does to the history first.
+    due: Due,
     /// The column `j` and `k` keep to across shorter lines.
     pub column: Option<usize>,
     /// The file's time and size when last read or written, to notice other writes.
@@ -130,6 +132,16 @@ pub struct Buffer {
     pub base: Option<String>,
     /// The edits since `take_changes`, for positions kept outside the buffer.
     changes: Vec<Change>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Due {
+    #[default]
+    Nothing,
+    /// A checkpoint, after undo or redo while inserting.
+    Checkpoint,
+    /// Clearing redo, after a checkpoint that kept it.
+    ClearRedo,
 }
 
 /// When the file at `path` last changed, and its size.
@@ -161,6 +173,7 @@ impl Buffer {
             version: 0,
             undo: vec![],
             redo: vec![],
+            due: Due::Nothing,
             column: None,
             stamp: stamp(path),
             base: None,
@@ -228,12 +241,33 @@ impl Buffer {
             extra: self.extra.clone(),
         });
         self.redo.clear();
+        self.due = Due::Nothing;
+    }
+
+    /// A checkpoint that keeps redo until an edit comes, for insert mode.
+    pub fn checkpoint_keeping_redo(&mut self) {
+        let redo = std::mem::take(&mut self.redo);
+        self.checkpoint();
+        self.redo = redo;
+        self.due = Due::ClearRedo;
     }
 
     /// Drops the last checkpoint when nothing changed after it.
     pub fn drop_empty_checkpoint(&mut self) {
-        if self.undo.last().is_some_and(|s| s.text == self.text) {
+        if std::mem::replace(&mut self.due, Due::Nothing) != Due::Checkpoint
+            && self.undo.last().is_some_and(|s| s.text == self.text)
+        {
             self.undo.pop();
+        }
+    }
+
+    /// Readies the history for an edit. Edits do this themselves; callers that move
+    /// selections around an edit do it first.
+    pub fn edit_starts(&mut self) {
+        match std::mem::replace(&mut self.due, Due::Nothing) {
+            Due::Nothing => {}
+            Due::Checkpoint => self.checkpoint(),
+            Due::ClearRedo => self.redo.clear(),
         }
     }
 
@@ -263,6 +297,21 @@ impl Buffer {
         self.step(false)
     }
 
+    /// Undo, or redo, with edits still going on: what's changed since the last checkpoint is
+    /// a step of its own, and the next edit starts another.
+    pub fn step_while_editing(&mut self, back: bool) -> bool {
+        let empty =
+            self.due != Due::Checkpoint && self.undo.last().is_some_and(|s| s.text == self.text);
+        if empty {
+            self.undo.pop();
+        }
+        let stepped = self.step(back);
+        if stepped || empty {
+            self.due = Due::Checkpoint;
+        }
+        stepped
+    }
+
     fn step(&mut self, back: bool) -> bool {
         let (from, to) = if back {
             (&mut self.undo, &mut self.redo)
@@ -279,13 +328,18 @@ impl Buffer {
             extra: std::mem::replace(&mut self.extra, state.extra),
         });
         self.sel = state.sel;
-        self.set_text(state.text);
+        self.put_text(state.text);
         self.clamp();
         true
     }
 
     /// Puts `text` in place of the buffer's.
     pub fn set_text(&mut self, text: Rope) {
+        self.edit_starts();
+        self.put_text(text);
+    }
+
+    fn put_text(&mut self, text: Rope) {
         self.changes.push(diff(&self.text, &text));
         self.text = text;
         self.version += 1;
@@ -298,6 +352,7 @@ impl Buffer {
 
     /// Inserts `s` at char `at`.
     pub fn insert(&mut self, at: usize, s: &str) {
+        self.edit_starts();
         self.text.insert(at, s);
         self.version += 1;
         let len = s.chars().count();
@@ -314,6 +369,7 @@ impl Buffer {
     /// Removes chars `from..to`.
     pub fn remove(&mut self, from: usize, to: usize) {
         if from < to {
+            self.edit_starts();
             self.text.remove(from..to);
             self.version += 1;
             self.changes.push(Change { from, to, len: 0 });

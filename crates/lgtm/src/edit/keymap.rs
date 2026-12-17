@@ -728,6 +728,15 @@ fn unstick(seq: &str) -> std::borrow::Cow<'_, str> {
     seq.into()
 }
 
+/// Whether `key` is bound to undo, true, or redo, false.
+pub fn undo_key(key: &KeyEvent) -> Option<bool> {
+    match find(&name(key)?, false) {
+        Found::Run(Cmd::Undo) => Some(true),
+        Found::Run(Cmd::Redo) => Some(false),
+        _ => None,
+    }
+}
+
 pub fn find(seq: &str, select: bool) -> Found {
     let seq = &*unstick(seq);
     let mut partial = false;

@@ -53,7 +53,7 @@ impl Keys {
     /// Starts inserting with `sel`. With `append`, leaving steps the head back onto the last
     /// char of the selection.
     pub(super) fn enter_insert(&mut self, b: &mut Buffer, sel: Sel, append: bool) {
-        b.checkpoint();
+        b.checkpoint_keeping_redo();
         b.sel = sel;
         self.start_insert(append);
     }
@@ -123,6 +123,14 @@ impl Keys {
         let held = hold(b);
         let keep = self.type_key(b, key);
         held.release(b, keep);
+    }
+
+    /// Undo, or redo, without leaving insert mode. What's typed since is a step of its own.
+    /// An insert that stepped isn't one `.` can repeat.
+    pub(super) fn step_inserting(&mut self, b: &mut Buffer, back: bool) {
+        if b.step_while_editing(back) {
+            self.recording = None;
+        }
     }
 
     /// Back to normal mode. The selection stays, after an append without the gap's char.
