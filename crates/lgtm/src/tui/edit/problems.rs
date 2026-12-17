@@ -1,5 +1,6 @@
 //! Problems a language server found, drawn over the text: the line number in the worst
-//! one's color, a tint under each, and the cursor's line's message after its end.
+//! one's color, a tint under each, the cursor's line's message after its end, and an arrow
+//! in the gutter's top or bottom row when errors or warnings are out of view that way.
 
 use std::collections::HashMap;
 
@@ -75,6 +76,16 @@ impl Editor {
                 }
             }
         }
+        if let (Some(first), Some(last)) = (self.rows.first(), self.rows.last()) {
+            let lines = problems.iter().map(|p| (b.line_of(p.from), p.severity));
+            let (above, below) = offscreen(lines, first.line, last.line);
+            let marks = [(above, first.y, "▲"), (below, last.y, "▼")];
+            for (s, y, arrow) in marks {
+                if let Some(s) = s {
+                    c.put(body.x, y, arrow, theme::fg(color(s)).bg(BG));
+                }
+            }
+        }
         if self.keys.mode == crate::edit::keys::Mode::Insert {
             return;
         }
@@ -111,6 +122,26 @@ impl Editor {
         }
         draw_message(c, body, x, y, &p.message, color(p.severity));
     }
+}
+
+/// The worst error or warning on a line before `first`, and on one after `last`.
+fn offscreen(
+    lines: impl Iterator<Item = (usize, Severity)>,
+    first: usize,
+    last: usize,
+) -> (Option<Severity>, Option<Severity>) {
+    let (mut above, mut below) = (None, None);
+    for (line, s) in lines.filter(|&(_, s)| s <= Severity::Warning) {
+        let side = if line < first {
+            &mut above
+        } else if line > last {
+            &mut below
+        } else {
+            continue;
+        };
+        *side = Some(side.map_or(s, |w: Severity| w.min(s)));
+    }
+    (above, below)
 }
 
 /// The widest a message box gets, and the narrowest before it moves left of its problem.
@@ -205,5 +236,24 @@ mod tests {
         let got = rows(body, 45, 3, "type mismatch");
         assert_eq!(got[2], "          └ type mismatch");
         assert_eq!(got[3], "");
+    }
+
+    #[test]
+    fn offscreen_takes_the_worst_error_or_warning_on_each_side() {
+        use Severity::*;
+        let lines = [
+            (2, Warning),
+            (5, Error),
+            (10, Error),
+            (25, Hint),
+            (30, Warning),
+            (40, Info),
+        ];
+        assert_eq!(
+            offscreen(lines.into_iter(), 10, 20),
+            (Some(Error), Some(Warning))
+        );
+        assert_eq!(offscreen(lines.into_iter(), 3, 30), (Some(Warning), None));
+        assert_eq!(offscreen(lines.into_iter(), 0, 40), (None, None));
     }
 }
