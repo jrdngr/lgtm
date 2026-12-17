@@ -360,6 +360,11 @@ impl Editor {
         self.sidebar.stale(paths)
     }
 
+    /// Whether the file list needs reading again because files git ignores came or went.
+    pub fn listing_stale(&self, paths: &[String]) -> bool {
+        self.sidebar.stale(paths)
+    }
+
     /// Whether the sidebar shows heat.
     pub fn heat_on(&self) -> bool {
         self.sidebar.heat_on

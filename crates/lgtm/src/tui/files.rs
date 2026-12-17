@@ -191,12 +191,12 @@ impl FileTree {
     }
 
     /// Whether writes to `paths` made or took away files or folders the listing doesn't know
-    /// of, so it needs reading again.
+    /// of, so it needs reading again. Paths in ignored folders not read don't count.
     pub fn stale(&self, paths: &[String]) -> bool {
         let Some(root) = self.root.as_ref().filter(|_| self.loaded) else {
             return false;
         };
-        paths.iter().any(|path| {
+        paths.iter().filter(|p| !self.in_unread(p)).any(|path| {
             let known = self.paths.binary_search(path).is_ok() || self.dirs.contains(path);
             let on_disk = root.join(path);
             if on_disk.is_dir() {
@@ -209,6 +209,12 @@ impl FileTree {
                 known != on_disk.exists()
             }
         })
+    }
+
+    /// Whether `path` is in an ignored folder not read.
+    fn in_unread(&self, path: &str) -> bool {
+        path.match_indices('/')
+            .any(|(i, _)| self.unread.contains(&path[..i]))
     }
 
     /// Adds the file `path` when it isn't listed, as one just saved.
@@ -950,6 +956,31 @@ mod tests {
             ..Listing::default()
         });
         assert_eq!(shown(&t)[..3], ["-target/", "  +debug/", "  out"]);
+    }
+
+    #[test]
+    fn files_made_in_an_ignored_folder_make_the_listing_stale_once_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("local/notes")).unwrap();
+        std::fs::create_dir_all(dir.path().join("target")).unwrap();
+        let mut t = FileTree::default();
+        t.set_listing(Listing {
+            root: dir.path().to_path_buf(),
+            ignored_dirs: vec!["local".into(), "target".into()],
+            ..Listing::default()
+        });
+        std::fs::write(dir.path().join("target/out"), "").unwrap();
+        std::fs::write(dir.path().join("local/notes/plan.md"), "").unwrap();
+        assert!(!t.stale(&["target/out".into(), "local/notes/plan.md".into()]));
+        t.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(shown(&t)[..2], ["-local/", "  +notes/"]);
+        assert!(!t.stale(&["local/notes/plan.md".into()]));
+        t.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        t.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(shown(&t)[..3], ["-local/", "  -notes/", "    plan.md"]);
+        std::fs::write(dir.path().join("local/notes/decisions.md"), "").unwrap();
+        assert!(t.stale(&["local/notes/decisions.md".into()]));
+        assert!(!t.stale(&["target/out".into()]));
     }
 
     #[test]

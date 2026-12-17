@@ -1,5 +1,6 @@
 //! Telling what a change under a workspace means: a new jj operation or git ref change, an
-//! edit to the working copy, or nothing (jj's and git's other internals, and ignored files).
+//! edit to the working copy, a write to a file git ignores, or nothing (jj's and git's other
+//! internals).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,8 @@ pub enum Ping {
     Op,
     /// A file of the working copy changed, with its path from the root, `/` between parts.
     Edit(String),
+    /// A file or folder git ignores changed, with its path from the root.
+    Ignored(String),
 }
 
 /// Whether a path is ignored by the `.gitignore` files above it. Matchers load lazily.
@@ -69,12 +72,15 @@ pub fn classify(root: &Path, ignores: &mut Ignores, path: &Path) -> Option<Ping>
     {
         return None;
     }
-    let edit = || Ping::Edit(rel.to_string_lossy().replace('\\', "/"));
-    if rel.file_name().is_some_and(|n| n == ".gitignore") {
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    if path.file_name().is_some_and(|n| n == ".gitignore") {
         ignores.by_dir.clear();
-        return Some(edit());
+        return Some(Ping::Edit(rel));
     }
-    (!ignores.ignored(path)).then(edit)
+    Some(match ignores.ignored(path) {
+        true => Ping::Ignored(rel),
+        false => Ping::Edit(rel),
+    })
 }
 
 /// Whether a change to `rel` under a git repo's root moves its commits or what's staged.
@@ -117,9 +123,15 @@ mod tests {
         assert_eq!(c(".workspaces/ws/.jj/working_copy/checkout"), None);
         assert_eq!(c("vendor/lib/.git/HEAD"), None);
         assert_eq!(c("src/main.rs"), Some(Ping::Edit("src/main.rs".into())));
-        assert_eq!(c("target/debug/x"), None);
-        assert_eq!(c("a/b.log"), None);
-        assert_eq!(c("web/dist/app.js"), None);
+        assert_eq!(
+            c("target/debug/x"),
+            Some(Ping::Ignored("target/debug/x".into()))
+        );
+        assert_eq!(c("a/b.log"), Some(Ping::Ignored("a/b.log".into())));
+        assert_eq!(
+            c("web/dist/app.js"),
+            Some(Ping::Ignored("web/dist/app.js".into()))
+        );
         assert_eq!(
             c("web/src/app.ts"),
             Some(Ping::Edit("web/src/app.ts".into()))

@@ -2,6 +2,7 @@
 //! while the review shows the working copy, edits are snapshotted (in git, reloaded) so they
 //! show up.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,7 +63,7 @@ pub fn start(
         let mut edits: Option<(Instant, Instant)> = None;
         let mut op: Option<Instant> = None;
         // Files written since they were last passed on, and when that was.
-        let mut written = std::collections::BTreeSet::new();
+        let mut written = Written::default();
         let mut written_at = Instant::now();
         loop {
             let wait = if edits.is_some() || op.is_some() || !written.is_empty() {
@@ -73,8 +74,11 @@ pub fn start(
             match tokio::time::timeout(wait, rx.recv()).await {
                 Ok(None) => return,
                 Ok(Some(Ping::Op)) => op = Some(Instant::now()),
+                Ok(Some(Ping::Ignored(path))) => {
+                    written.ignored.insert(path);
+                }
                 Ok(Some(Ping::Edit(path))) => {
-                    written.insert(path);
+                    written.files.insert(path);
                     if snapshots.load(Ordering::Relaxed) {
                         let now = Instant::now();
                         edits = Some((edits.map_or(now, |(first, _)| first), now));
@@ -85,8 +89,7 @@ pub fn start(
             let now = Instant::now();
             if !written.is_empty() && now - written_at >= WRITTEN_EVERY {
                 written_at = now;
-                let paths = std::mem::take(&mut written).into_iter().collect();
-                if tx.send(Msg::Written(paths)).is_err() {
+                if !written.send(&tx) {
                     return;
                 }
             }
@@ -113,7 +116,7 @@ pub fn start(
 }
 
 /// Watches a folder outside source control for files written, made or deleted, passed on as
-/// [`Msg::Written`]. Watches until the watcher is dropped.
+/// [`Msg::Written`] and [`Msg::WrittenIgnored`]. Watches until the watcher is dropped.
 pub fn start_plain(root: &Path, tx: Sender<Msg>) -> anyhow::Result<notify::RecommendedWatcher> {
     let (pings, rx) = std::sync::mpsc::channel();
     let mut ignores = Ignores::new(root);
@@ -124,31 +127,59 @@ pub fn start_plain(root: &Path, tx: Sender<Msg>) -> anyhow::Result<notify::Recom
             return;
         }
         for path in &event.paths {
-            if let Some(Ping::Edit(rel)) = classify(&watch_root, &mut ignores, path) {
-                pings.send(rel).ok();
+            if let Some(ping) = classify(&watch_root, &mut ignores, path) {
+                pings.send(ping).ok();
             }
         }
     })?;
     watcher.watch(root, RecursiveMode::Recursive)?;
     std::thread::spawn(move || {
-        let mut written = std::collections::BTreeSet::new();
+        let mut written = Written::default();
         let mut written_at = std::time::Instant::now();
         loop {
             match rx.recv_timeout(WRITTEN_EVERY) {
-                Ok(path) => {
-                    written.insert(path);
+                Ok(Ping::Edit(path)) => {
+                    written.files.insert(path);
                 }
+                Ok(Ping::Ignored(path)) => {
+                    written.ignored.insert(path);
+                }
+                Ok(Ping::Op) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             }
             if !written.is_empty() && written_at.elapsed() >= WRITTEN_EVERY {
                 written_at = std::time::Instant::now();
-                let paths = std::mem::take(&mut written).into_iter().collect();
-                if tx.send(Msg::Written(paths)).is_err() {
+                if !written.send(&tx) {
                     return;
                 }
             }
         }
     });
     Ok(watcher)
+}
+
+/// Paths written since they were last passed on.
+#[derive(Default)]
+struct Written {
+    files: BTreeSet<String>,
+    /// Files and folders git ignores.
+    ignored: BTreeSet<String>,
+}
+
+impl Written {
+    fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.ignored.is_empty()
+    }
+
+    /// Passes the paths on and forgets them. False once nothing takes them.
+    fn send(&mut self, tx: &Sender<Msg>) -> bool {
+        let files = std::mem::take(&mut self.files);
+        let ignored = std::mem::take(&mut self.ignored);
+        (files.is_empty() || tx.send(Msg::Written(files.into_iter().collect())).is_ok())
+            && (ignored.is_empty()
+                || tx
+                    .send(Msg::WrittenIgnored(ignored.into_iter().collect()))
+                    .is_ok())
+    }
 }

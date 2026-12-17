@@ -212,6 +212,11 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                             list_files(&root, tx.clone());
                         }
                     }
+                    Msg::WrittenIgnored(paths) => {
+                        if e.listing_stale(&paths) {
+                            list_files(&root, tx.clone());
+                        }
+                    }
                     Msg::Open { name, line } => match e.open(&name, line) {
                         Ok(()) => (on_issues, help) = (false, None),
                         Err(err) => e.notice = Some(format!("couldn't open {name}: {err}")),

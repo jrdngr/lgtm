@@ -80,6 +80,8 @@ pub enum Msg {
     Changed,
     /// Files were written, for the trees' heat.
     Written(Vec<String>),
+    /// Files or folders git ignores were written, made or deleted.
+    WrittenIgnored(Vec<String>),
     /// The review's PR threads, pulled from GitHub.
     Pulled {
         id: u64,

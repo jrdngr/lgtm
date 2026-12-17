@@ -611,6 +611,11 @@ impl App {
                     self.loader.files(&self.root);
                 }
             }
+            Msg::WrittenIgnored(paths) => {
+                if self.buffers.listing_stale(&paths) {
+                    self.loader.files(&self.root);
+                }
+            }
             Msg::Changed => {
                 self.buffers.bases_stale();
                 self.reload();
