@@ -17,6 +17,9 @@ pub struct SavedTerm {
     /// How it was opened, to restart it the same way.
     #[serde(default)]
     pub launch: Option<crate::ui::Launch>,
+    /// The arguments of the lgtm running in it, to start it again.
+    #[serde(default)]
+    pub lgtm: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -120,20 +123,33 @@ mod tests {
         model.set_opener(second, first);
         model.set_name(second, "tests".into());
         model.show_messages();
-        let terms = BTreeMap::from([(
-            first,
-            SavedTerm {
-                cwd: "/tmp".into(),
-                agent: Some((Kind::Claude, "abc".into())),
-                launch: None,
-            },
-        )]);
+        let terms = BTreeMap::from([
+            (
+                first,
+                SavedTerm {
+                    cwd: "/tmp".into(),
+                    agent: Some((Kind::Claude, "abc".into())),
+                    launch: None,
+                    lgtm: None,
+                },
+            ),
+            (
+                second,
+                SavedTerm {
+                    cwd: "/tmp".into(),
+                    agent: None,
+                    launch: None,
+                    lgtm: Some(vec!["review".into()]),
+                },
+            ),
+        ]);
         let json = State::new(model, terms, &[], vec![3], true, 200.)
             .to_json()
             .unwrap();
         let back = State::parse(&json).unwrap();
         assert_eq!(back.model.tab(), Some(Tab::Messages));
         assert_eq!(back.terms[&first].agent, Some((Kind::Claude, "abc".into())));
+        assert_eq!(back.terms[&second].lgtm, Some(vec!["review".into()]));
         assert_eq!(back.collapsed, [3]);
         assert!(back.model.opened_by(second, first));
         assert_eq!(back.model.name(second), Some("tests"));

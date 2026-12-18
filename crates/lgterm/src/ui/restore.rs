@@ -1,11 +1,12 @@
-//! Saving the layouts as they are, and opening them again with their agents resumed.
+//! Saving the layouts as they are, and opening them again with their agents resumed and their
+//! lgtm sessions started again.
 
 use std::time::Duration;
 
 use gpui::{Context, Window};
 
 use super::{Workspace, sidebar};
-use crate::agents::Kind;
+use crate::agents::{Kind, launch};
 use crate::model::TermId;
 use crate::state::{SavedTerm, State};
 
@@ -26,6 +27,7 @@ impl Workspace {
                     cwd: t.cwd().to_path_buf(),
                     agent,
                     launch: t.launch.clone(),
+                    lgtm: t.info.lgtm.clone(),
                 };
                 (*id, saved)
             })
@@ -86,6 +88,8 @@ impl Workspace {
                 .filter(|_| self.settings.resume);
             if let Some((kind, session)) = resume {
                 self.resume_in(id, *kind, session, cx);
+            } else if let Some(args) = saved.and_then(|s| s.lgtm.as_ref()) {
+                self.type_line(id, &launch::line("lgtm", args), cx);
             }
         }
     }
@@ -99,10 +103,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let command = self.settings.agent_command(kind);
-        let line = format!("{}\r", kind.resume(command, session));
+        self.type_line(term, &kind.resume(command, session), cx);
         if let Some(t) = self.terms.get_mut(&term) {
-            t.view.update(cx, |v, cx| v.input(line.as_bytes(), cx));
             t.hint = Some(kind);
+        }
+    }
+
+    /// Runs `line` at `term`'s shell prompt.
+    fn type_line(&self, term: TermId, line: &str, cx: &mut Context<Self>) {
+        if let Some(t) = self.terms.get(&term) {
+            let line = format!("{line}\r");
+            t.view.update(cx, |v, cx| v.input(line.as_bytes(), cx));
         }
     }
 

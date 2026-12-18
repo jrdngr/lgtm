@@ -3,13 +3,18 @@
 
 /// The program and arguments that run `command` with `args` through `shell` (zsh when unset).
 pub fn argv(command: &str, args: &[String], shell: &str) -> Vec<String> {
+    let shell = if shell.is_empty() { "/bin/zsh" } else { shell };
+    vec![shell.into(), "-i".into(), "-c".into(), line(command, args)]
+}
+
+/// The shell line that runs `command` with `args`.
+pub fn line(command: &str, args: &[String]) -> String {
     let mut line = command.trim().to_owned();
     for a in args {
         line.push(' ');
         line.push_str(&quote(a));
     }
-    let shell = if shell.is_empty() { "/bin/zsh" } else { shell };
-    vec![shell.into(), "-i".into(), "-c".into(), line]
+    line
 }
 
 /// `s` in single quotes, for sh, bash, zsh and fish alike.

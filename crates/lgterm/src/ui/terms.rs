@@ -21,6 +21,8 @@ pub struct Info {
     pub cwd: Option<PathBuf>,
     /// The shell itself is in the foreground, running nothing.
     pub shell_foreground: bool,
+    /// The arguments of the lgtm in the foreground.
+    pub lgtm: Option<Vec<String>>,
 }
 
 pub struct Term {
@@ -171,11 +173,16 @@ impl Workspace {
                     Kind::from_command(&exe, &argv)
                 })
                 .or(term.hint.filter(|_| pid.is_some() && !shell_foreground));
+            let lgtm = pid
+                .filter(|_| process.as_deref() == Some("lgtm"))
+                .and_then(procinfo::command)
+                .map(|(_, argv)| argv.into_iter().skip(1).collect());
             let info = Info {
                 process,
                 kind,
                 cwd: pid.and_then(procinfo::cwd),
                 shell_foreground,
+                lgtm,
             };
             if info != term.info {
                 let moved = info.cwd != term.info.cwd;
