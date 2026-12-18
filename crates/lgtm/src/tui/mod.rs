@@ -803,6 +803,7 @@ impl App {
                 review::Outcome::Issues => self.show_issues(None),
                 review::Outcome::Revisions => self.show_revisions(),
                 review::Outcome::Notes => self.toggle_notes(),
+                review::Outcome::Yank(r) => self.yank(r),
                 review::Outcome::None => {}
             }
         }
@@ -977,6 +978,17 @@ impl App {
             Screen::Review => self.review.as_ref()?.selected(),
             Screen::Issues => self.issues.as_ref()?.selection(),
         }
+    }
+
+    /// A yank in review: on the system clipboard, and what the editors' `p` pastes.
+    fn yank(&mut self, r: crate::edit::ops::Register) {
+        if let Err(e) = lgtm_tui_kit::clipboard::copy(&r.text) {
+            self.notice(format!("couldn't copy: {e}"));
+        }
+        if let Some(n) = self.notes.as_mut() {
+            n.editor.set_register(r.clone());
+        }
+        self.buffers.set_register(r);
     }
 
     fn notice(&mut self, n: String) {

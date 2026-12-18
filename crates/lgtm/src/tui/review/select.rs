@@ -9,14 +9,14 @@ use std::path::Path;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Position;
 
-use super::Review;
 use super::draw::{CODE_X, NUM};
 use super::rows::Line;
 use super::wrap::{code_parts, cols};
+use super::{Outcome, Review};
 use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::keys::{Action, Keys, Mode, View};
 use crate::edit::motion;
-use lgtm_tui_kit::clipboard;
+use crate::edit::ops::Register;
 
 pub struct Selecting {
     pub buf: Buffer,
@@ -229,29 +229,29 @@ impl Review {
         self.follow_head();
     }
 
-    /// Handles a key while selecting: motions move the selection, Home and End go to the
-    /// line's ends, `y` copies it, `/` searches from it, and `v` or Esc stop.
     /// Whether the selection's keys wait for more, as after `f` or `m`.
     pub(super) fn select_waiting(&self) -> bool {
         self.selecting.as_ref().is_some_and(|s| s.keys.waiting())
     }
 
-    pub(super) fn select_key(&mut self, key: KeyEvent) {
+    /// Handles a key while selecting: motions move the selection, Home and End go to the
+    /// line's ends, `y` copies it, `/` searches from it, and `v` or Esc stop.
+    pub(super) fn select_key(&mut self, key: KeyEvent) -> Outcome {
         let plain = !key.modifiers.contains(KeyModifiers::CONTROL);
         let waiting = self.selecting.as_ref().is_some_and(|s| s.keys.waiting());
         if !waiting && matches!(key.code, KeyCode::Home | KeyCode::End) {
             self.line_edge(key.code == KeyCode::End);
-            return;
+            return Outcome::None;
         }
         if plain
             && !waiting
             && let KeyCode::Char(c @ ('n' | 'N')) = key.code
         {
             self.next_match(c == 'n');
-            return;
+            return Outcome::None;
         }
         let Some(s) = self.selecting.as_mut() else {
-            return;
+            return Outcome::None;
         };
         let view = View {
             height: self.height,
@@ -260,25 +260,32 @@ impl Review {
         };
         let copy = (key.code == KeyCode::Char('y') && plain)
             || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::SUPER));
-        let action = if copy && !s.keys.waiting() {
-            Action::Copy(String::new())
-        } else {
-            s.keys.press(&mut s.buf, key, view)
-        };
+        if copy && !s.keys.waiting() {
+            // Like the editor's `y`, it leaves select mode and keeps the selection.
+            s.keys.mode = Mode::Normal;
+            let b = &self.selecting.as_ref().expect("checked above").buf;
+            return Outcome::Yank(self.yank(b));
+        }
+        let action = s.keys.press(&mut s.buf, key, view);
         let selecting = s.keys.mode == Mode::Select;
         self.follow_head();
         match action {
-            Action::Copy(_) => {
-                let b = &self.selecting.as_ref().expect("checked above").buf;
-                if let Err(e) = clipboard::copy(&self.selected_text(b)) {
-                    self.notice = Some(format!("copy: {e}"));
-                }
-                self.selecting = None;
-            }
             Action::Notice(n) => self.notice = Some(n),
             Action::Search => self.start_search(&self.selection_needle()),
             _ if !selecting => self.selecting = None,
             _ => {}
+        }
+        Outcome::None
+    }
+
+    /// The selected text as a register: whole lines when it starts a line and ends one.
+    fn yank(&self, b: &Buffer) -> Register {
+        let text = self.selected_text(b);
+        let from = b.sel.from();
+        Register {
+            lines: from == b.line_start(b.line_of(from)) && text.ends_with('\n'),
+            text,
+            parts: vec![],
         }
     }
 
@@ -305,6 +312,7 @@ impl Review {
 mod tests {
     use lgtm_core::diff::{Hunk, Row, RowKind};
 
+    use ratatui::crossterm::event::KeyEvent;
     use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
     use super::super::tests::{file, press};
@@ -436,5 +444,55 @@ mod tests {
         press(&mut r, KeyCode::Char('J'));
         press(&mut r, KeyCode::Char('J'));
         assert_eq!(r.selected().as_deref(), Some("  old a0\n  "));
+    }
+
+    fn key(r: &mut Review, c: char) -> Outcome {
+        r.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE), None)
+    }
+
+    fn yanked(text: &str, lines: bool) -> Outcome {
+        Outcome::Yank(Register {
+            text: text.into(),
+            lines,
+            parts: vec![],
+        })
+    }
+
+    #[test]
+    fn y_copies_the_selected_lines_whole_and_keeps_them_selected() {
+        let mut r = review();
+        r.cursor = 1;
+        key(&mut r, 'x');
+        key(&mut r, 'J');
+        assert_eq!(key(&mut r, 'y'), yanked("  old a0\n  new a0\n", true));
+        assert_eq!(r.selection(), Some(1..=2));
+        // Without a selection, the cursor's line.
+        key(&mut r, 'k');
+        assert_eq!(key(&mut r, 'y'), yanked("  old a0\n", true));
+    }
+
+    #[test]
+    fn y_on_text_keeps_it_shown_until_the_next_key_which_acts_as_usual() {
+        let mut r = review();
+        r.cursor = 1;
+        key(&mut r, 'v');
+        key(&mut r, 'w');
+        key(&mut r, 'w');
+        assert_eq!(key(&mut r, 'y'), yanked("old a0", false));
+        assert!(r.selected_chars(1).is_some());
+        // Another `y` copies the same again.
+        assert_eq!(key(&mut r, 'y'), yanked("old a0", false));
+        key(&mut r, 'j');
+        assert!(r.selecting.is_none());
+        assert_eq!(r.cursor, 2);
+    }
+
+    #[test]
+    fn y_on_text_from_a_line_start_through_its_newline_yanks_lines() {
+        let mut r = review();
+        r.cursor = 1;
+        key(&mut r, 'v');
+        key(&mut r, 'x');
+        assert_eq!(key(&mut r, 'y'), yanked("  old a0\n", true));
     }
 }

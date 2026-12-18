@@ -668,6 +668,11 @@ impl Editor {
         }
     }
 
+    /// Makes `r` what `p` pastes, for a yank made in review.
+    pub fn set_register(&mut self, r: crate::edit::ops::Register) {
+        self.keys.set_register(r);
+    }
+
     /// The text selected in view: in the markdown preview, or more than one character of the
     /// file's selection.
     pub fn selection(&self) -> Option<String> {
@@ -1205,6 +1210,18 @@ mod tests {
         let mut e = Editor::new(dir.path());
         e.open("a.txt", 1).unwrap();
         (dir, e)
+    }
+
+    #[test]
+    fn p_pastes_lines_yanked_in_review_below_the_cursor_line() {
+        let (_dir, mut e) = editor_on("one\ntwo\n");
+        e.set_register(crate::edit::ops::Register {
+            text: "a\nb\n".into(),
+            lines: true,
+            parts: vec![],
+        });
+        press(&mut e, "p");
+        assert_eq!(e.open[0].buf.text.to_string(), "one\na\nb\ntwo\n");
     }
 
     #[test]

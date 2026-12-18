@@ -4,6 +4,7 @@ use std::ops::RangeInclusive;
 
 use super::rows::Line;
 use super::{Outcome, Review};
+use crate::edit::ops::Register;
 
 /// A row by hunk and index in the hunk.
 type HunkRow = (usize, usize);
@@ -109,6 +110,41 @@ impl Review {
 }
 
 impl Review {
+    /// `y` without text selected: the selected lines' code, or the cursor line's, as whole
+    /// lines. A wrapped row's code is copied once; the new side's in split view.
+    pub(super) fn yank_lines(&self) -> Outcome {
+        let range = self.selection().unwrap_or(self.cursor..=self.cursor);
+        let Some(lines) = self.lines.get(range) else {
+            return Outcome::None;
+        };
+        let mut text = String::new();
+        for line in lines {
+            let Line::Code {
+                file,
+                hunk,
+                old,
+                new,
+                part: 0,
+            } = *line
+            else {
+                continue;
+            };
+            let at = if self.split { new.or(old) } else { old };
+            if let Some(i) = at {
+                text.push_str(&self.files[file].hunks[hunk].rows[i].text);
+                text.push('\n');
+            }
+        }
+        if text.is_empty() {
+            return Outcome::None;
+        }
+        Outcome::Yank(Register {
+            text,
+            lines: true,
+            parts: vec![],
+        })
+    }
+
     /// The screen lines the text selection covers.
     pub(super) fn selecting_lines(&self) -> Option<RangeInclusive<usize>> {
         let b = &self.selecting.as_ref()?.buf;

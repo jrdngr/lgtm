@@ -47,6 +47,7 @@ use rows::Line;
 /// The screens `space m` switches to from the review.
 const MODES: &[Mode] = &[Mode::Editor, Mode::Issues];
 
+#[derive(Debug, PartialEq)]
 pub enum Outcome {
     None,
     Quit,
@@ -65,6 +66,8 @@ pub enum Outcome {
     Revisions,
     /// Show the notes, or hide them.
     Notes,
+    /// Copy this, for the editor's `p` and the system clipboard.
+    Yank(crate::edit::ops::Register),
 }
 
 pub struct Review {
@@ -198,6 +201,7 @@ pub fn help_groups() -> Vec<Group> {
                 ("J K  x", "lines"),
                 ("e E  A-o A-i", "grow, shrink: hunk, file, review"),
                 ("v", "text"),
+                ("y", "copy"),
                 ("/", "search"),
             ],
         ),
@@ -645,9 +649,14 @@ impl Review {
             self.space = true;
             return Outcome::None;
         }
-        if self.selecting.is_some() {
-            self.select_key(key);
-            return Outcome::None;
+        if let Some(s) = &self.selecting {
+            // After a yank the selection stays in view until the next key, which acts as if
+            // nothing were selected, but for another yank.
+            let yanked = s.keys.mode != crate::edit::keys::Mode::Select;
+            if !yanked || key.code == KeyCode::Char('y') {
+                return self.select_key(key);
+            }
+            self.selecting = None;
         }
         // ⌘ keys never run the plain keys they share a letter with.
         if key.modifiers.contains(KeyModifiers::SUPER) {
@@ -668,10 +677,15 @@ impl Review {
             return Outcome::None;
         }
         let grows = alt && matches!(key.code, KeyCode::Char('o' | 'i'));
-        if !grows && !matches!(key.code, KeyCode::Char('J' | 'K' | 'c' | 'e' | 'E' | 'x')) {
+        if !grows
+            && !matches!(
+                key.code,
+                KeyCode::Char('J' | 'K' | 'c' | 'e' | 'E' | 'x' | 'y')
+            )
+        {
             self.anchor = None;
         }
-        if !grows && !matches!(key.code, KeyCode::Char('c' | 'e' | 'E')) {
+        if !grows && !matches!(key.code, KeyCode::Char('c' | 'e' | 'E' | 'y')) {
             self.grown.clear();
         }
         if let KeyCode::Char(c) = key.code
@@ -704,6 +718,7 @@ impl Review {
             KeyCode::Char('x') if !self.in_list => self.select_line(),
             KeyCode::Char('J') if !self.in_list => self.extend(1),
             KeyCode::Char('K') if !self.in_list => self.extend(-1),
+            KeyCode::Char('y') if !self.in_list => return self.yank_lines(),
             KeyCode::Char('j') | KeyCode::Down => self.by(1),
             KeyCode::Char('k') | KeyCode::Up => self.by(-1),
             KeyCode::Char('d') if ctrl => self.by(half),

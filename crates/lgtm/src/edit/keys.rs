@@ -692,6 +692,11 @@ impl Keys {
         &self.register.text
     }
 
+    /// Makes `r` what `p` pastes, for a yank made outside these keys.
+    pub fn set_register(&mut self, r: Register) {
+        self.register = r;
+    }
+
     /// Searches for `pattern` from the cursor, and keeps it for `n` and `N`.
     pub fn search_for(&mut self, b: &mut Buffer, pattern: &str) -> Action {
         self.search = Some(pattern.to_string());
