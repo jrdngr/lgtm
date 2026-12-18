@@ -34,12 +34,20 @@ pub fn start(
     snapshots: Arc<AtomicBool>,
 ) -> anyhow::Result<notify::RecommendedWatcher> {
     let (pings, mut rx) = mpsc::unbounded_channel();
-    let mut ignores = Ignores::new(root);
-    let watch_root = root.to_path_buf();
+    let watch_root = real(root);
+    let mut ignores = Ignores::new(&watch_root);
     let shared = shared_op_heads(root);
     let shared_dir = shared.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        let Ok(event) = res else { return };
+        // Events were dropped: what's on screen is read again whole.
+        let Ok(event) = res else {
+            pings.send(Ping::Op).ok();
+            return;
+        };
+        if event.need_rescan() {
+            pings.send(Ping::Op).ok();
+            return;
+        }
         if event.kind.is_access() {
             return;
         }
@@ -56,7 +64,8 @@ pub fn start(
     })?;
     watcher.watch(root, RecursiveMode::Recursive)?;
     if let Some(dir) = &shared {
-        watcher.watch(dir, RecursiveMode::NonRecursive)?;
+        // Without it, the main repo's operations show at the next periodic re-read.
+        watcher.watch(dir, RecursiveMode::NonRecursive).ok();
     }
     tokio::spawn(async move {
         // When the current run of edits started, and when it last grew.
@@ -119,8 +128,8 @@ pub fn start(
 /// [`Msg::Written`] and [`Msg::WrittenIgnored`]. Watches until the watcher is dropped.
 pub fn start_plain(root: &Path, tx: Sender<Msg>) -> anyhow::Result<notify::RecommendedWatcher> {
     let (pings, rx) = std::sync::mpsc::channel();
-    let mut ignores = Ignores::new(root);
-    let watch_root = root.to_path_buf();
+    let watch_root = real(root);
+    let mut ignores = Ignores::new(&watch_root);
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         let Ok(event) = res else { return };
         if event.kind.is_access() {
@@ -157,6 +166,11 @@ pub fn start_plain(root: &Path, tx: Sender<Msg>) -> anyhow::Result<notify::Recom
         }
     });
     Ok(watcher)
+}
+
+/// `root` through symlinks, as the watcher reports paths.
+fn real(root: &Path) -> std::path::PathBuf {
+    root.canonicalize().unwrap_or_else(|_| root.to_path_buf())
 }
 
 /// Paths written since they were last passed on.

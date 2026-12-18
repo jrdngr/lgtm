@@ -70,6 +70,8 @@ pub struct FileTree {
     unread: BTreeSet<String>,
     /// Whether the files were listed.
     pub loaded: bool,
+    /// The walk the files are from, so an older one finishing late is dropped.
+    seq: u64,
     /// How the working copy changes files, coloring their names.
     pub decor: Decorations,
     /// Files with errors or warnings, coloring their names over `decor`.
@@ -101,6 +103,10 @@ struct Node {
 impl FileTree {
     /// Takes a new listing. Ignored folders that were open are read again.
     pub fn set_listing(&mut self, listing: Listing) {
+        if listing.seq < self.seq {
+            return;
+        }
+        self.seq = listing.seq;
         self.loaded = true;
         let mut paths = listing.files;
         paths.extend(listing.ignored.iter().cloned());
@@ -981,6 +987,19 @@ mod tests {
         std::fs::write(dir.path().join("local/notes/decisions.md"), "").unwrap();
         assert!(t.stale(&["local/notes/decisions.md".into()]));
         assert!(!t.stale(&["target/out".into()]));
+    }
+
+    #[test]
+    fn a_walk_finishing_after_a_later_one_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.rs"), "").unwrap();
+        let older = crate::tui::walk::list(dir.path());
+        std::fs::write(dir.path().join("new.rs"), "").unwrap();
+        let newer = crate::tui::walk::list(dir.path());
+        let mut t = FileTree::default();
+        t.set_listing(newer);
+        t.set_listing(older);
+        assert_eq!(shown(&t), ["a.rs", "new.rs"]);
     }
 
     #[test]

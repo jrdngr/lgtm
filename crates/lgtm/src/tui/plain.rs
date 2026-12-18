@@ -233,6 +233,7 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
             if std::mem::take(&mut e.saved) || refreshed.elapsed() >= super::REFRESH {
                 refreshed = Instant::now();
                 git_decor(&root, tx.clone());
+                list_files(&root, tx.clone());
             }
             // Outside jj the markers' own labels are all there is.
             e.take_resolve_requests();

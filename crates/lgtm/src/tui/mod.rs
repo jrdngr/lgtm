@@ -475,6 +475,8 @@ impl App {
                 self.refreshed = Instant::now();
                 // A snapshot that changed something lands as an operation, which reloads.
                 self.loader.decor();
+                // Catches files the watcher missed.
+                self.loader.files(&self.root);
             }
             if self.polled.elapsed() >= POLL {
                 self.polled = Instant::now();

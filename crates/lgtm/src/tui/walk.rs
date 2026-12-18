@@ -4,16 +4,22 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ignore::WalkBuilder;
 
 /// The most files a walk lists.
 const MAX_FILES: usize = 100_000;
 
+/// Walks started, numbering their listings.
+static WALKS: AtomicU64 = AtomicU64::new(0);
+
 /// What's under a root, as paths from it with `/` between parts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Listing {
     pub root: PathBuf,
+    /// When the walk started, among all walks: a later one saw the disk later.
+    pub seq: u64,
     pub files: Vec<String>,
     /// Ignored files in folders that aren't ignored.
     pub ignored: Vec<String>,
@@ -50,6 +56,7 @@ fn walker(root: &Path, ignores: bool) -> ignore::Walk {
 
 /// The files under `root`, with what git ignores apart.
 pub fn list(root: &Path) -> Listing {
+    let seq = WALKS.fetch_add(1, Ordering::Relaxed) + 1;
     let mut files = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
     for entry in walker(root, true).flatten() {
@@ -98,6 +105,7 @@ pub fn list(root: &Path) -> Listing {
     }
     Listing {
         root: root.to_path_buf(),
+        seq,
         files,
         ignored,
         ignored_dirs,
