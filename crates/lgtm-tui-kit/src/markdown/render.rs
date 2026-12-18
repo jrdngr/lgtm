@@ -3,7 +3,7 @@
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Color, Modifier, Style};
 
-use super::wrap::wrap;
+use super::wrap::wrap_tagged;
 use super::{CODE, table};
 use crate::highlight;
 use crate::theme::{self, ACCENT, BG, BLANK, FAINT, FG, GREEN, HAIR, PANEL};
@@ -36,7 +36,21 @@ impl Run {
 pub struct Line {
     pub runs: Vec<Run>,
     pub src: usize,
+    /// Where later source lines start in it, as a column and a source line, when text
+    /// from more than one is wrapped together.
+    pub more: Vec<(usize, usize)>,
     pub fill: Option<Color>,
+}
+
+impl Line {
+    /// The source line of the text at column `col`.
+    pub fn src_at(&self, col: usize) -> usize {
+        self.more
+            .iter()
+            .take_while(|&&(c, _)| c <= col)
+            .last()
+            .map_or(self.src, |&(_, src)| src)
+    }
 }
 
 #[cfg(test)]
@@ -374,6 +388,7 @@ impl Renderer {
         self.out.push(Line {
             runs,
             src,
+            more: vec![],
             fill: None,
         });
     }
@@ -384,10 +399,22 @@ impl Renderer {
             return;
         }
         let runs = std::mem::take(&mut self.runs);
-        let src = runs[0].1;
         let avail = self.width.saturating_sub(self.prefix_width()).max(4);
-        for line in wrap(runs.into_iter().map(|(r, _)| r), avail) {
-            self.emit(line, src, None);
+        for line in wrap_tagged(runs.into_iter(), avail) {
+            let Some(&(_, src)) = line.first() else {
+                continue;
+            };
+            let mut more = vec![];
+            let (mut col, mut at) = (self.prefix_width(), src);
+            for (run, tag) in &line {
+                if *tag != at {
+                    more.push((col, *tag));
+                    at = *tag;
+                }
+                col += run.width();
+            }
+            let runs = line.into_iter().map(|(r, _)| r).collect();
+            self.emit_lines(runs, src, more, None);
         }
     }
 
@@ -411,14 +438,27 @@ impl Renderer {
         }
     }
 
-    /// Puts `runs` out after the containers' prefixes.
+    /// Puts `runs` out after the containers' prefixes, for source line `src`.
     fn emit(&mut self, runs: Vec<Run>, src: usize, fill: Option<Color>) {
+        self.emit_lines(runs, src, vec![], fill);
+    }
+
+    /// Puts `runs` out after the containers' prefixes, for source line `src` and the later
+    /// ones in `more`.
+    fn emit_lines(
+        &mut self,
+        runs: Vec<Run>,
+        src: usize,
+        more: Vec<(usize, usize)>,
+        fill: Option<Color>,
+    ) {
         self.tight = false;
         let mut all = self.prefix(true);
         all.extend(runs);
         self.out.push(Line {
             runs: all,
             src,
+            more,
             fill,
         });
     }

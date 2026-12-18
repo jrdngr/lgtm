@@ -199,3 +199,27 @@ fn a_drag_on_the_top_row_scrolls_up_and_keeps_selecting() {
     assert_eq!(p.top, 2);
     assert_eq!(p.selection(), "para 1\n\npara 2\n\npara 3");
 }
+
+#[test]
+fn a_selection_tells_the_source_lines_of_the_wrapped_lines_it_covers() {
+    use ratatui::buffer::Buffer;
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let md = "intro\n\nalpha beta\ngamma delta\nepsilon\n";
+    // Ten columns of text: "alpha beta", "gamma", "delta epsilon" won't fit on one.
+    let area = Rect::new(0, 0, 14, 8);
+    let mut screen = Buffer::empty(area);
+    let mut p = Preview::new(0);
+    p.draw(&mut Canvas::new(&mut screen, area), area, md, 1);
+    assert_eq!(p.selected_src(), None);
+    // Row 4 is "delta", from source line 3; row 5 is "epsilon", from line 4.
+    p.mouse(MouseEventKind::Down(MouseButton::Left), 3, 4, false);
+    p.mouse(MouseEventKind::Drag(MouseButton::Left), 4, 4, false);
+    assert_eq!(p.selection(), "el");
+    assert_eq!(p.selected_src(), Some((3, 3)));
+    p.mouse(MouseEventKind::Drag(MouseButton::Left), 4, 5, false);
+    assert_eq!(p.selected_src(), Some((3, 4)));
+    // From the end of "intro" across the blank row: the blank row adds no line.
+    p.mouse(MouseEventKind::Down(MouseButton::Left), 2, 0, false);
+    p.mouse(MouseEventKind::Drag(MouseButton::Left), 20, 1, false);
+    assert_eq!(p.selected_src(), Some((0, 0)));
+}

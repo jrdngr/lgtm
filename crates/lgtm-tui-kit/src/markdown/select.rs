@@ -83,6 +83,20 @@ impl Preview {
             .collect()
     }
 
+    /// The source lines the selection covers, first and last, from 0.
+    pub fn selected_src(&self) -> Option<(usize, usize)> {
+        let ((l0, _), (l1, _)) = self.ordered()?;
+        let shown: Vec<_> = (l0..=l1)
+            .filter_map(|l| Some((l, self.selected(l)?)))
+            .collect();
+        let &(first, (from, _)) = shown.first()?;
+        let &(last, (_, to)) = shown.last()?;
+        Some((
+            self.lines[first].src_at(from),
+            self.lines[last].src_at(to - 1),
+        ))
+    }
+
     /// The selected text, a line per rendered line, without trailing spaces.
     pub fn selection(&self) -> String {
         let Some(((l0, _), (l1, _))) = self.ordered() else {

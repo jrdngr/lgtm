@@ -227,7 +227,7 @@ fn extends(mods: ratatui::crossterm::event::KeyModifiers) -> bool {
 
 /// The `space` keys that work on the text, so the markdown preview leaves them out.
 const TEXT_ONLY: &[&str] = &[
-    "space a", "space c", "space x", "space k", "space w", "space i", "space .", "space z",
+    "space c", "space x", "space k", "space w", "space i", "space .", "space z",
 ];
 
 /// Whether the `space` keys `seq` do anything over the markdown preview.
@@ -1087,6 +1087,7 @@ impl Editor {
         match self.keys.press(&mut open.buf, key, view) {
             Action::Mode(to) if self.modes.contains(&to) => Some(self.switch(to)),
             Action::Revisions => Some(Outcome::Revisions),
+            Action::SendToAgent => Some(self.send_preview_selection()),
             action => {
                 if let Some(outcome) = self.scratch_outcome(&action) {
                     return Some(outcome);
@@ -1094,6 +1095,31 @@ impl Editor {
                 self.act(action);
                 Some(Outcome::None)
             }
+        }
+    }
+
+    /// `space a` over the markdown preview: where the selected text is in the file, or the
+    /// text itself in the notes. Nothing when none is selected.
+    fn send_preview_selection(&self) -> Outcome {
+        let Some(open) = self.open.get(self.cur) else {
+            return Outcome::None;
+        };
+        let Some(p) = &open.preview else {
+            return Outcome::None;
+        };
+        if self.scratch {
+            let text = p.selection();
+            return if text.is_empty() {
+                Outcome::None
+            } else {
+                Outcome::Mention(text)
+            };
+        }
+        match p.selected_src() {
+            Some((from, to)) => {
+                Outcome::Mention(crate::tui::mention::lines(&open.buf.name, from + 1, to + 1))
+            }
+            None => Outcome::None,
         }
     }
 
@@ -1552,7 +1578,7 @@ mod tests {
         let keys: Vec<String> = e.pending_menu().into_iter().map(|(k, _)| k).collect();
         assert_eq!(
             keys,
-            ["o", "/", "'", "f", "b", "m", "n", "p", "j", "O", "d"]
+            ["o", "/", "'", "f", "b", "m", "a", "n", "p", "j", "O", "d"]
         );
         press(&mut e, "c");
         assert_eq!(e.current().unwrap().text.to_string(), "# Title\n");
@@ -1837,5 +1863,47 @@ mod tests {
         assert!(!e.previewing());
         let b = e.current().unwrap();
         assert_eq!(b.line_of(b.sel.head), 4);
+    }
+
+    #[test]
+    fn space_a_over_a_preview_sends_the_source_lines_of_the_selected_text() {
+        use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "# Title\n\nfirst\nsecond\nthird\n").unwrap();
+        let mut e = Editor::new(dir.path());
+        e.files = false;
+        e.open("a.md", 1).unwrap();
+        press(&mut e, "<space>p");
+        let area = ratatui::layout::Rect::new(0, 0, 60, 10);
+        let mut screen = ratatui::buffer::Buffer::empty(area);
+        e.draw(&mut crate::tui::paint::Canvas::new(&mut screen, area), area);
+        assert!(matches!(press_last(&mut e, "<space>a"), Outcome::None));
+        let at = |word: &str| {
+            (0..area.height)
+                .find_map(|y| {
+                    let row: String = (0..area.width).map(|x| screen[(x, y)].symbol()).collect();
+                    row.find(word).map(|x| (x as u16, y))
+                })
+                .unwrap()
+        };
+        let (x, y) = at("first second third");
+        let mouse = |e: &mut Editor, kind, column| {
+            e.mouse(MouseEvent {
+                kind,
+                column,
+                row: y,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        mouse(&mut e, MouseEventKind::Down(MouseButton::Left), x);
+        mouse(&mut e, MouseEventKind::Drag(MouseButton::Left), x + 3);
+        mouse(&mut e, MouseEventKind::Up(MouseButton::Left), x + 3);
+        let out = press_last(&mut e, "<space>a");
+        assert!(matches!(out, Outcome::Mention(t) if t == "a.md:3"));
+        // "second third", within the one rendered line.
+        mouse(&mut e, MouseEventKind::Down(MouseButton::Left), x + 6);
+        mouse(&mut e, MouseEventKind::Drag(MouseButton::Left), x + 17);
+        let out = press_last(&mut e, "<space>a");
+        assert!(matches!(out, Outcome::Mention(t) if t == "a.md:4-5"));
     }
 }

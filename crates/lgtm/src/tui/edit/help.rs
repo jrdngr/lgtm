@@ -152,6 +152,7 @@ pub fn preview_groups() -> Vec<Group> {
             ("C-d C-u", "half page down, up"),
             ("g g  g e", "top, bottom"),
             ("space p  Esc", "back to the text"),
+            ("space a", "send selection to agent"),
             ("space m", "mode"),
             ("space j", "revisions"),
             ("space n", "notes"),
@@ -159,6 +160,7 @@ pub fn preview_groups() -> Vec<Group> {
             ("C-w v  C-w s", "split right, below"),
             ("C-w <  C-w >", "move divider"),
             ("click", "open a link"),
+            ("drag", "select"),
             (":", "command"),
         ],
     )]
