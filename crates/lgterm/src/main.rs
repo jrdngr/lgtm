@@ -60,7 +60,7 @@ fn main() {
                 titlebar: Some(TitlebarOptions {
                     title: Some("lgterm".into()),
                     appears_transparent: true,
-                    traffic_light_position: Some(point(px(16.), px(17.))),
+                    traffic_light_position: Some(point(px(theme::TRAFFIC_X), px(17.))),
                 }),
                 app_owns_titlebar_drag: true,
                 ..Default::default()

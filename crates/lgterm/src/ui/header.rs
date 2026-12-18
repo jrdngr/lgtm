@@ -78,7 +78,7 @@ impl Workspace {
             let n = buttons.len() as f32;
             self.sidebar_width - 15. - n * SIZE - (n - 1.) * GAP
         } else {
-            78.
+            theme::TRAFFIC_X + theme::TRAFFIC_W + 2.
         };
         let row = div()
             .absolute()

@@ -33,8 +33,11 @@ pub const TERM_BG: u32 = CARD;
 pub const SELECTION: u32 = 0x3a5a7a;
 
 pub const SIDEBAR_WIDTH: f32 = 264.;
-/// The sidebar with only space badges: the traffic lights and a little padding.
-pub const SIDEBAR_ICONS: f32 = 84.;
+/// The macOS traffic lights' left edge and width.
+pub const TRAFFIC_X: f32 = 8.;
+pub const TRAFFIC_W: f32 = 60.;
+/// The sidebar with only space badges: the traffic lights, padded the same on both sides.
+pub const SIDEBAR_ICONS: f32 = TRAFFIC_X * 2. + TRAFFIC_W;
 pub const SIDEBAR_MIN: f32 = 150.;
 pub const SIDEBAR_MAX: f32 = 420.;
 pub const GAP: f32 = 8.;
