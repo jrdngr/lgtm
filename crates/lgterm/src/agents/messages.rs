@@ -30,6 +30,36 @@ pub struct Message {
     pub from_name: Option<String>,
     #[serde(default)]
     pub to_name: Option<String>,
+    /// Its number, which replies point to. Messages saved before numbering are 0.
+    #[serde(default)]
+    pub id: u64,
+    /// The message it answers.
+    #[serde(default)]
+    pub re: Option<Re>,
+}
+
+/// The message a reply answers: its number and first line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Re {
+    pub id: u64,
+    pub line: String,
+}
+
+/// Most characters of a question shown with a reply to it.
+const RE_CHARS: usize = 60;
+
+/// The first line of `text`, cut short for showing with a reply.
+pub fn first_line(text: &str) -> String {
+    let line = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
+    if line.chars().count() <= RE_CHARS {
+        return line.to_owned();
+    }
+    let cut: String = line.chars().take(RE_CHARS).collect();
+    format!("{}…", cut.trim_end())
 }
 
 /// A space as it was: its id, name and color.
@@ -73,10 +103,19 @@ pub fn trim(messages: &mut Vec<Message>) {
 /// What the receiving agent reads.
 pub fn envelope(m: &Message) -> String {
     match m.from {
-        Some(from) => format!(
-            "[lgterm message from {from} · {}] {}\n(Reply with: lgterm send {from} \"...\")",
-            m.from_label, m.text
-        ),
+        Some(from) => {
+            let re =
+                m.re.as_ref()
+                    .map(|r| format!(", re #{} \"{}\"", r.id, r.line))
+                    .unwrap_or_default();
+            format!(
+                "[lgterm message #{id} from {from} · {label}{re}] {text}\n(Reply with: lgterm \
+                 send {from} --re {id} \"...\")",
+                id = m.id,
+                label = m.from_label,
+                text = m.text,
+            )
+        }
         None => format!("[lgterm message] {}", m.text),
     }
 }
@@ -100,15 +139,33 @@ mod tests {
             to_space: None,
             from_name: None,
             to_name: None,
+            id: 42,
+            re: None,
         }
     }
 
     #[test]
-    fn envelopes_say_who_to_reply_to() {
+    fn envelopes_say_who_to_reply_to_and_what_to_point_at() {
         let e = envelope(&message(Some(2)));
-        assert!(e.starts_with("[lgterm message from t2 · Review keys] tests pass"));
-        assert!(e.contains("lgterm send t2"));
+        assert!(e.starts_with("[lgterm message #42 from t2 · Review keys] tests pass"));
+        assert!(e.contains("lgterm send t2 --re 42 \"...\""));
         assert_eq!(envelope(&message(None)), "[lgterm message] tests pass");
+    }
+
+    #[test]
+    fn replies_arrive_with_the_question_they_answer() {
+        let reply = Message {
+            re: Some(Re {
+                id: 41,
+                line: first_line("\nWhich auth scheme?\nContext follows"),
+            }),
+            ..message(Some(2))
+        };
+        assert!(envelope(&reply).starts_with(
+            "[lgterm message #42 from t2 · Review keys, re #41 \"Which auth scheme?\"] tests pass"
+        ));
+        let long = first_line(&"word ".repeat(30));
+        assert!(long.ends_with('…') && long.chars().count() <= RE_CHARS + 1);
     }
 
     #[test]

@@ -22,6 +22,7 @@ fn tell_lgterm(input: &str) {
     let hook = Request::Hook {
         term: term.to_string(),
         event,
+        pid: Some(std::process::id()),
     };
     let wait = std::time::Duration::from_secs(2);
     if let Ok(Reply::Ok(out)) = lgterm_proto::call(&socket, &hook, Some(wait))

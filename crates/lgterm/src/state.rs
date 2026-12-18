@@ -14,6 +14,9 @@ pub struct SavedTerm {
     pub cwd: PathBuf,
     /// The agent running in it and its session, to resume.
     pub agent: Option<(Kind, String)>,
+    /// How it was opened, to restart it the same way.
+    #[serde(default)]
+    pub launch: Option<crate::ui::Launch>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -118,6 +121,7 @@ mod tests {
             SavedTerm {
                 cwd: "/tmp".into(),
                 agent: Some((Kind::Claude, "abc".into())),
+                launch: None,
             },
         )]);
         let json = State::new(model, terms, &[], vec![3], true, 200.)

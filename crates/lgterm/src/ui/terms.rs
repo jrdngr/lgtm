@@ -35,6 +35,8 @@ pub struct Term {
     known_cwd: PathBuf,
     /// The name a space takes from this terminal's folder.
     pub space_name: String,
+    /// How it was opened, when it was opened to run something.
+    pub launch: Option<super::reopen::Launch>,
     _sub: Subscription,
 }
 
@@ -92,6 +94,7 @@ impl Workspace {
                 title: String::new(),
                 known_cwd: cwd.to_path_buf(),
                 space_name,
+                launch: None,
                 _sub: sub,
             },
         );

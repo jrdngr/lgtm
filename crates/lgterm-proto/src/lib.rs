@@ -57,9 +57,15 @@ pub enum Request {
     Hook {
         term: String,
         event: Value,
+        /// The process that sent it, to tell which agent in the terminal it speaks for.
+        #[serde(default)]
+        pid: Option<u32>,
     },
     Ls {
         json: bool,
+        /// Terminals under the ones that opened them.
+        #[serde(default)]
+        tree: bool,
     },
     Open {
         from: Option<String>,
@@ -76,12 +82,39 @@ pub enum Request {
         /// The tab's name.
         #[serde(default)]
         name: Option<String>,
+        /// The agent's first message, read from a file, after its other arguments.
+        #[serde(default)]
+        prompt: Option<String>,
     },
     /// A message for the agent in `to`, queued until it's ready.
     Send {
         from: Option<String>,
         to: String,
         text: String,
+        /// The message this one answers.
+        #[serde(default)]
+        re: Option<u64>,
+        /// Reply once the message goes in rather than when it's queued.
+        #[serde(default)]
+        wait: bool,
+    },
+    /// Sets, or with empty text clears, the status line of the agent in `term`.
+    Status {
+        term: String,
+        text: String,
+    },
+    /// CPU and memory per terminal, or for `term` its heaviest processes.
+    Ps {
+        term: Option<String>,
+    },
+    /// Restarts `term` in place as it was opened, with `prompt` for a new first message.
+    /// Asked from terminal `by`, `term` has to be one `by` opened, as for `Close`.
+    Respawn {
+        term: String,
+        #[serde(default)]
+        by: Option<String>,
+        #[serde(default)]
+        prompt: Option<String>,
     },
     /// Raw input for `to`.
     Type {
@@ -182,6 +215,7 @@ mod tests {
         let hook = Request::Hook {
             term: "t1".into(),
             event: serde_json::json!({"hook_event_name": "Stop"}),
+            pid: Some(7),
         };
         let json = serde_json::to_value(&hook).unwrap();
         assert_eq!(json["cmd"], "hook");

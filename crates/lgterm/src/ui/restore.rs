@@ -5,6 +5,8 @@ use std::time::Duration;
 use gpui::{Context, Window};
 
 use super::{Workspace, sidebar};
+use crate::agents::Kind;
+use crate::model::TermId;
 use crate::state::{SavedTerm, State};
 
 /// How often the state is saved, if it changed.
@@ -23,6 +25,7 @@ impl Workspace {
                 let saved = SavedTerm {
                     cwd: t.cwd().to_path_buf(),
                     agent,
+                    launch: t.launch.clone(),
                 };
                 (*id, saved)
             })
@@ -70,15 +73,31 @@ impl Workspace {
                 .filter(|c| c.is_dir())
                 .unwrap_or_else(|| home.clone());
             let _ = self.spawn(id, &cwd, &[], window, cx);
+            if let Some(t) = self.terms.get_mut(&id) {
+                t.launch = saved.and_then(|s| s.launch.clone());
+            }
             let resume = saved
                 .and_then(|s| s.agent.as_ref())
                 .filter(|_| self.settings.resume);
-            if let (Some((kind, session)), Some(t)) = (resume, self.terms.get_mut(&id)) {
-                let command = self.settings.agent_command(*kind);
-                let line = format!("{}\r", kind.resume(command, session));
-                t.view.update(cx, |v, cx| v.input(line.as_bytes(), cx));
-                t.hint = Some(*kind);
+            if let Some((kind, session)) = resume {
+                self.resume_in(id, *kind, session, cx);
             }
+        }
+    }
+
+    /// Picks `kind`'s `session` back up in `term`'s new shell.
+    pub(super) fn resume_in(
+        &mut self,
+        term: TermId,
+        kind: Kind,
+        session: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let command = self.settings.agent_command(kind);
+        let line = format!("{}\r", kind.resume(command, session));
+        if let Some(t) = self.terms.get_mut(&term) {
+            t.view.update(cx, |v, cx| v.input(line.as_bytes(), cx));
+            t.hint = Some(kind);
         }
     }
 

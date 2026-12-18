@@ -151,7 +151,13 @@ impl Pty {
 }
 
 impl Drop for Pty {
+    /// Ends everything the terminal started, daemons included, along with its shell.
     fn drop(&mut self) {
+        let left = self
+            .shell_pid()
+            .map(crate::procs::of_terminal)
+            .unwrap_or_default();
+        crate::procs::end(left);
         if let Some(mut child) = self.child.take() {
             std::thread::spawn(move || {
                 let _ = child.kill();

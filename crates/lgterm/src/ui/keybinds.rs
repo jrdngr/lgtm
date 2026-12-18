@@ -16,7 +16,13 @@ use crate::theme;
 const SECTIONS: &[(&str, &[&str])] = &[
     (
         "TABS",
-        &["New tab", "Close tab", "Next tab", "Previous tab"],
+        &[
+            "New tab",
+            "Close tab",
+            "Reopen closed tab",
+            "Next tab",
+            "Previous tab",
+        ],
     ),
     (
         "SPLITS",
@@ -89,7 +95,8 @@ fn halves(sections: Vec<(&'static str, Vec<Row>)>) -> [Vec<(&'static str, Vec<Ro
     let at = (0..=weights.len())
         .min_by_key(|&k| {
             let left: usize = weights[..k].iter().sum();
-            left.max(total - left)
+            // On a tie, the left column is the taller.
+            (left.max(total - left), std::cmp::Reverse(k))
         })
         .unwrap_or(0);
     let mut left = sections;
@@ -325,6 +332,6 @@ mod tests {
         let height =
             |c: &[(&str, Vec<super::Row>)]| -> usize { c.iter().map(|(_, r)| r.len() + 2).sum() };
         assert_eq!(left.last().unwrap().0, "SPACES");
-        assert_eq!((height(&left), height(&right)), (30, 22));
+        assert_eq!((height(&left), height(&right)), (31, 22));
     }
 }

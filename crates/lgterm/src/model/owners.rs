@@ -10,6 +10,11 @@ impl Model {
         self.openers.insert(term, by);
     }
 
+    /// The terminal that opened `term`, if a terminal did.
+    pub fn opener(&self, term: TermId) -> Option<TermId> {
+        self.openers.get(&term).copied()
+    }
+
     /// Whether `term` is `by` or was opened by it, directly or through terminals it opened.
     pub fn opened_by(&self, term: TermId, by: TermId) -> bool {
         let mut at = term;

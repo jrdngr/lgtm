@@ -21,7 +21,14 @@ pub fn term() -> Option<String> {
 }
 
 fn terminals() -> Option<Vec<serde_json::Value>> {
-    serde_json::from_str(&call(&Request::Ls { json: true }).ok()?).ok()
+    serde_json::from_str(
+        &call(&Request::Ls {
+            json: true,
+            tree: false,
+        })
+        .ok()?,
+    )
+    .ok()
 }
 
 /// This terminal's tab name.
@@ -60,6 +67,8 @@ pub fn send(to: &str, text: &str) -> Result<()> {
         from: term(),
         to: resolve(to)?,
         text: text.to_owned(),
+        re: None,
+        wait: false,
     })
     .map(|_| ())
 }

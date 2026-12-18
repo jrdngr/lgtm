@@ -17,7 +17,8 @@ in panes (splits), panes in spaces, and spaces in the window's layout.
 - split opens a pane beside yours (--right or --down), tab a tab in your pane, space a new
   space beside yours. --from T opens beside terminal T instead of yours.
 - --agent starts the user's configured command for that agent; words after -- are its
-  arguments, so a quoted prompt becomes its first message.
+  arguments, so a quoted prompt becomes its first message. For a brief longer than a line,
+  write it to a file and pass --prompt-file brief.md instead of quoting it.
 - --name labels the tab. Name every agent you start.
 - Each command prints the new terminal's id. You are its opener.
 - Build a grid by splitting: split --right once, then split the new pane --down, then split
@@ -26,26 +27,48 @@ in panes (splits), panes in spaces, and spaces in the window's layout.
 ## Talking
 
   lgterm send t9 "Status?"         message an agent; it arrives when the agent ends its turn
+  lgterm send t9 - <<'EOF'         a longer message, read from stdin
+  lgterm send t9 --re 41 "Yes"     answer message #41
+  lgterm send t9 --wait "..."      block until it goes in (--timeout 30 to give up after 30s)
   lgterm wait t9 [--timeout 600]   block until t9 is done, blocked or gone
   lgterm read t9 [--lines 50]      the text on t9's screen
-  lgterm ls [--json]               every terminal: id, status, space, name
+  lgterm status "phase 2: tests"   say what you're doing; shown in ls and on your tab
+  lgterm ls [--json] [--tree]      every terminal: id, status, space, name, status line;
+                                   --tree puts each under the terminal that opened it
+  lgterm ps [t9]                   CPU and memory per terminal, or t9's heaviest processes
 
-Messages arrive as "[lgterm message from t4 · name] ..." with the command to reply. Tell the
-agents you start who you are and to report back with lgterm send. Talk to agents with send,
-never type: send waits for its turn and never lands in what the user is typing.
+send prints the message's number and whether it went in or was queued. Messages arrive as
+"[lgterm message #41 from t4 · name] ..." with the command to reply. Answer with --re and the
+number, so the answer arrives with the question it answers even when messages cross. A
+queued message goes in when the agent ends its turn; don't send it again. Tell the agents you
+start who you are and to report back with lgterm send. Talk to agents with send, never type:
+send waits for its turn and never lands in what the user is typing.
+
+Address terminals by id, never by name: a new tab can take an old tab's name. When you talk
+to the user, call terminals by their tab names, which is what the user sees.
+
+Set a status line when you start a phase of work, and keep it short.
 
 ## Cleaning up
 
   lgterm close t9
+  lgterm respawn t9 [--prompt-file brief.md]
 
 You can close terminals you opened, and the ones they opened. Close an agent's tab once its
-work is done and reported.
+work is done and reported. Closing ends everything the terminal started, background
+processes included.
+
+respawn ends what a terminal runs and starts it again in the same tab, with the same id and
+the brief it was opened with, or a new one from --prompt-file. Messages queued for the old
+agent are dropped.
 
 ## Limits
 
-- The user can lock a space. In a locked space split, tab, space, layout, close, focus and
-  type are refused; send, wait, read and ls still work. Don't work around a lock; tell the
-  user.
+- The user can lock a space. In a locked space split, tab, space, layout, close, respawn,
+  focus and type are refused; send, wait, read, status, ls and ps still work. Don't work
+  around a lock; tell the user.
+- One agent per terminal. Don't start other agent sessions in your own terminal, like a
+  background claude -p; open a tab for each agent instead.
 - Don't close terminals you didn't open, and don't move focus unless asked.
 "#;
 

@@ -8,27 +8,33 @@ use serde_json::Value;
 
 use crate::ipc::{self, Place, Reply, Request};
 
+mod flags;
+use flags::Flags;
+
 const USAGE: &str = "\
 usage:
-  lgterm ls [--json]
+  lgterm ls [--json] [--tree]
+  lgterm ps [T]
   lgterm split [--right|--down] [OPEN...]
   lgterm tab [OPEN...]
   lgterm space [--right|--down] [OPEN...]
   lgterm layout [OPEN...]
     OPEN: [--from T] [--cwd DIR] [--focus] [--name NAME]
-          [--agent claude|codex|pi] [-- CMD... | -- AGENT ARGS...]
-  lgterm send T MESSAGE...
+          [--agent claude|codex|pi [--prompt-file FILE]] [-- CMD... | -- AGENT ARGS...]
+  lgterm send T [--re ID] [--wait] [--timeout SECONDS] MESSAGE...|-
+  lgterm status [TEXT...]
   lgterm type T TEXT... [--enter]
   lgterm wait T [--timeout SECONDS]
   lgterm read T [--lines N]
   lgterm focus T
   lgterm close T
+  lgterm respawn T [--prompt-file FILE]
   lgterm guide
   lgterm hook [JSON]";
 
 const COMMANDS: &[&str] = &[
-    "ls", "split", "tab", "space", "layout", "send", "type", "wait", "read", "focus", "close",
-    "guide", "hook", "help", "--help", "-h",
+    "ls", "ps", "split", "tab", "space", "layout", "send", "status", "type", "wait", "read",
+    "focus", "close", "respawn", "guide", "hook", "help", "--help", "-h",
 ];
 
 /// Whether these arguments launch the app: none, outside an lgterm terminal. Anything else is
@@ -123,6 +129,12 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
         "help" | "--help" | "-h" => return Ok(None),
         "ls" => Request::Ls {
             json: f.switch("--json"),
+            tree: f.switch("--tree"),
+        },
+        "ps" => Request::Ps {
+            term: (!f.args.is_empty())
+                .then(|| f.positional("terminal"))
+                .transpose()?,
         },
         "split" | "tab" | "space" | "layout" => {
             let down = f.switch("--down");
@@ -138,6 +150,11 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
                 ("tab", _) => Place::Tab,
                 _ => Place::Layout,
             };
+            let agent = f.value("--agent")?;
+            let prompt = prompt_file(&mut f)?;
+            if prompt.is_some() && agent.is_none() {
+                return Err("--prompt-file needs --agent".into());
+            }
             Request::Open {
                 from: f.value("--from")?.or_else(this_term),
                 place,
@@ -145,18 +162,51 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
                 focus: f.switch("--focus"),
                 argv: rest,
                 by: this_term(),
-                agent: f.value("--agent")?,
+                agent,
                 name: f.value("--name")?,
+                prompt,
             }
         }
         "send" => {
+            let re = f
+                .value("--re")?
+                .map(|id| {
+                    id.trim_start_matches('#')
+                        .parse()
+                        .map_err(|_| format!("bad message id: {id}"))
+                })
+                .transpose()?;
+            let timeout = timeout(&mut f)?;
+            let wait = f.switch("--wait") || timeout.is_some();
             let to = f.positional("terminal")?;
-            Request::Send {
+            let text = match f.text("message", &rest)? {
+                dash if dash == "-" => {
+                    let mut s = String::new();
+                    std::io::stdin()
+                        .read_to_string(&mut s)
+                        .map_err(|e| format!("reading the message: {e}"))?;
+                    if s.trim().is_empty() {
+                        return Err("missing message".into());
+                    }
+                    s
+                }
+                text => text,
+            };
+            let request = Request::Send {
                 from: this_term(),
                 to,
-                text: f.text("message", &rest)?,
-            }
+                text,
+                re,
+                wait,
+            };
+            f.done()?;
+            let limit = if wait { timeout } else { Some(DEFAULT_WAIT) };
+            return Ok(Some((request, limit)));
         }
+        "status" => Request::Status {
+            term: this_term().ok_or("not inside an lgterm terminal")?,
+            text: std::mem::take(&mut f.args).join(" "),
+        },
         "type" => {
             let enter = f.switch("--enter");
             let to = f.positional("terminal")?;
@@ -167,16 +217,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             }
         }
         "wait" => {
-            let timeout = f
-                .value("--timeout")?
-                .map(|t| {
-                    t.parse::<f64>()
-                        .ok()
-                        .and_then(|s| Duration::try_from_secs_f64(s).ok())
-                        .filter(|d| !d.is_zero())
-                        .ok_or_else(|| format!("bad timeout: {t}"))
-                })
-                .transpose()?;
+            let timeout = timeout(&mut f)?;
             let term = f.positional("terminal")?;
             f.done()?;
             return Ok(Some((Request::Wait { term }, timeout)));
@@ -198,6 +239,11 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             term: f.positional("terminal")?,
             by: this_term(),
         },
+        "respawn" => Request::Respawn {
+            prompt: prompt_file(&mut f)?,
+            term: f.positional("terminal")?,
+            by: this_term(),
+        },
         "hook" => {
             let raw = match f.args.first() {
                 Some(arg) => arg.clone(),
@@ -212,12 +258,41 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             Request::Hook {
                 term: this_term().ok_or("not inside an lgterm terminal")?,
                 event,
+                pid: Some(std::process::id()),
             }
         }
         _ => return Err(format!("unknown command: {cmd}")),
     };
     f.done()?;
-    Ok(Some((request, Some(Duration::from_secs(10)))))
+    Ok(Some((request, Some(DEFAULT_WAIT))))
+}
+
+/// How long a command waits for the app's answer, unless it asks to wait longer.
+const DEFAULT_WAIT: Duration = Duration::from_secs(10);
+
+/// `--timeout SECONDS`, if given.
+fn timeout(f: &mut Flags) -> Result<Option<Duration>, String> {
+    f.value("--timeout")?
+        .map(|t| {
+            t.parse::<f64>()
+                .ok()
+                .and_then(|s| Duration::try_from_secs_f64(s).ok())
+                .filter(|d| !d.is_zero())
+                .ok_or_else(|| format!("bad timeout: {t}"))
+        })
+        .transpose()
+}
+
+/// The text of `--prompt-file FILE`, if given.
+fn prompt_file(f: &mut Flags) -> Result<Option<String>, String> {
+    let Some(path) = f.value("--prompt-file")? else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("reading {path}: {e}"))?;
+    if text.trim().is_empty() {
+        return Err(format!("{path} is empty"));
+    }
+    Ok(Some(text))
 }
 
 fn absolute(path: String) -> PathBuf {
@@ -225,63 +300,6 @@ fn absolute(path: String) -> PathBuf {
     match std::env::current_dir() {
         Ok(dir) if p.is_relative() => dir.join(p),
         _ => p,
-    }
-}
-
-/// Arguments left to parse.
-struct Flags {
-    args: Vec<String>,
-}
-
-impl Flags {
-    fn new(args: &[String]) -> Self {
-        Flags {
-            args: args.to_vec(),
-        }
-    }
-
-    fn switch(&mut self, name: &str) -> bool {
-        let before = self.args.len();
-        self.args.retain(|a| a != name);
-        self.args.len() != before
-    }
-
-    fn value(&mut self, name: &str) -> Result<Option<String>, String> {
-        let Some(i) = self.args.iter().position(|a| a == name) else {
-            return Ok(None);
-        };
-        if i + 1 >= self.args.len() {
-            return Err(format!("{name} needs a value"));
-        }
-        let v = self.args.remove(i + 1);
-        self.args.remove(i);
-        Ok(Some(v))
-    }
-
-    fn positional(&mut self, what: &str) -> Result<String, String> {
-        let i = self
-            .args
-            .iter()
-            .position(|a| !a.starts_with("--"))
-            .ok_or(format!("missing {what}"))?;
-        Ok(self.args.remove(i))
-    }
-
-    /// Everything left, then everything after `--`, as one string.
-    fn text(&mut self, what: &str, rest: &[String]) -> Result<String, String> {
-        let mut words = std::mem::take(&mut self.args);
-        words.extend_from_slice(rest);
-        if words.is_empty() {
-            return Err(format!("missing {what}"));
-        }
-        Ok(words.join(" "))
-    }
-
-    fn done(&self) -> Result<(), String> {
-        match self.args.first() {
-            Some(a) => Err(format!("unexpected argument: {a}")),
-            None => Ok(()),
-        }
     }
 }
 
@@ -369,6 +387,52 @@ mod tests {
         for t in ["-1", "nan", "0", "1e-12", "inf"] {
             assert!(parse(&args(&["wait", "t1", "--timeout", t])).is_err());
         }
+    }
+
+    #[test]
+    fn sends_can_answer_a_message_and_wait_for_it_to_go_in() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (request, limit) = parse(&args(&["send", "t2", "--re", "#41", "yes"]))
+            .unwrap()
+            .unwrap();
+        let Request::Send { re, wait, text, .. } = request else {
+            panic!("not a send")
+        };
+        assert_eq!((re, wait, text.as_str()), (Some(41), false, "yes"));
+        assert_eq!(limit, Some(DEFAULT_WAIT));
+
+        let (request, limit) = parse(&args(&["send", "--wait", "t2", "hi"]))
+            .unwrap()
+            .unwrap();
+        assert!(matches!(request, Request::Send { wait: true, .. }));
+        assert_eq!(limit, None);
+        let (request, limit) = parse(&args(&["send", "t2", "--timeout", "5", "hi"]))
+            .unwrap()
+            .unwrap();
+        assert!(matches!(request, Request::Send { wait: true, .. }));
+        assert_eq!(limit, Some(Duration::from_secs(5)));
+        assert!(parse(&args(&["send", "t2", "--re", "x", "hi"])).is_err());
+    }
+
+    #[test]
+    fn briefs_from_files_go_with_an_agent() {
+        let path = std::env::temp_dir().join(format!("lgterm-brief-{}", std::process::id()));
+        std::fs::write(&path, "Line one.\nLine 'two'.\n").unwrap();
+        let file = path.to_str().unwrap();
+        let Request::Open { prompt, .. } = p(&["tab", "--agent", "claude", "--prompt-file", file])
+        else {
+            panic!("not an open")
+        };
+        assert_eq!(prompt.as_deref(), Some("Line one.\nLine 'two'.\n"));
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(parse(&args(&["tab", "--prompt-file", file])).is_err());
+        let Request::Respawn { prompt, term, .. } = p(&["respawn", "t4", "--prompt-file", file])
+        else {
+            panic!("not a respawn")
+        };
+        assert_eq!(term, "t4");
+        assert!(prompt.is_some());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

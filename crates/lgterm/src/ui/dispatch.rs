@@ -118,6 +118,7 @@ impl Render for Workspace {
             None => w.close_split(win, cx),
         }))
         .on_action(cx.listener(|w, _: &CloseSplit, win, cx| w.close_split(win, cx)))
+        .on_action(cx.listener(|w, _: &ReopenTab, win, cx| w.reopen(win, cx)))
         .on_action(cx.listener(|w, _: &NextWaiting, win, cx| {
             let next = w.agents.next_waiting(&w.model.terms(), w.model.term());
             if let Some(term) = next {

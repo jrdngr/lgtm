@@ -5,7 +5,9 @@ mod background;
 pub mod kind;
 pub mod launch;
 pub mod messages;
+pub mod owner;
 pub mod status;
+mod tracking;
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -116,6 +118,10 @@ pub struct Agents {
     effects: Vec<Effect>,
     /// Something on screen changed since the last `take`.
     changed: bool,
+    /// What each agent last said it's doing.
+    lines: HashMap<TermId, String>,
+    /// `lgterm send --wait` calls, by message.
+    deliveries: Vec<(u64, async_channel::Sender<Reply>)>,
 }
 
 impl Agents {
@@ -153,7 +159,21 @@ impl Agents {
 
     /// Takes a hook from the agent in `term`. Says what the hook should print: a queued
     /// message, when the agent is about to stop.
+    #[cfg(test)]
     pub fn hook(&mut self, term: TermId, event: &Value, env: &Env) -> Option<String> {
+        self.hook_from(term, event, env, None)
+    }
+
+    /// Takes a hook from the agent in `term`, told whether it came from the terminal's own
+    /// agent process when that's known. Says what the hook should print: a queued message,
+    /// when the agent is about to stop.
+    pub fn hook_from(
+        &mut self,
+        term: TermId,
+        event: &Value,
+        env: &Env,
+        own: Option<bool>,
+    ) -> Option<String> {
         let report = status::report(event)?;
         let now = Instant::now();
         let repeat = self.agents.get(&term).is_some_and(|a| {
@@ -163,12 +183,15 @@ impl Agents {
         });
         // Claude Code started inside this terminal by its agent, like a background `claude -p`,
         // shares its terminal id. Its hooks speak for another session, so they're left out.
-        let other = self.agents.get(&term).is_some_and(|a| {
-            a.kind == Kind::Claude
-                && a.session.is_some()
-                && report.session.is_some()
-                && a.session != report.session
-                && !report.next_session
+        // Where the processes can't be told apart, its session gives it away.
+        let other = own.map(|own| !own).unwrap_or_else(|| {
+            self.agents.get(&term).is_some_and(|a| {
+                a.kind == Kind::Claude
+                    && a.session.is_some()
+                    && report.session.is_some()
+                    && a.session != report.session
+                    && !report.next_session
+            })
         });
         if repeat || other {
             return None;
@@ -253,6 +276,7 @@ impl Agents {
     /// The agent quit: anything waiting on it stops waiting.
     fn left(&mut self, term: TermId) {
         self.agents.remove(&term);
+        self.lines.remove(&term);
         self.finish_waits(term, "gone");
         self.drop_queued(term);
         self.changed = true;
@@ -261,6 +285,7 @@ impl Agents {
     /// The terminal closed.
     pub fn closed(&mut self, term: TermId) {
         self.agents.remove(&term);
+        self.lines.remove(&term);
         self.finish_waits(term, "exited");
         self.drop_queued(term);
         self.changed = true;
@@ -389,6 +414,7 @@ impl Agents {
 
     /// Gives up on messages queued for `term`, whose agent is gone.
     fn drop_queued(&mut self, term: TermId) {
+        let mut ids = Vec::new();
         for m in self
             .messages
             .iter_mut()
@@ -396,6 +422,10 @@ impl Agents {
         {
             m.queued = false;
             m.dropped = true;
+            ids.push(m.id);
+        }
+        for id in ids {
+            self.settled(id, true);
         }
     }
 
@@ -435,8 +465,10 @@ impl Agents {
             .iter_mut()
             .find(|m| m.queued && m.to == term)?;
         m.queued = false;
+        let (id, text) = (m.id, messages::envelope(m));
         self.changed = true;
-        Some(messages::envelope(m))
+        self.settled(id, false);
+        Some(text)
     }
 
     /// The next blocked agent after `from` in `order`, or failing that the next done one.
@@ -461,7 +493,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const T: TermId = TermId(1);
+    pub(super) const T: TermId = TermId(1);
 
     fn not_typing(_: TermId, _: Kind) -> bool {
         false
@@ -471,7 +503,7 @@ mod tests {
         true
     }
 
-    const AWAY: Env = Env {
+    pub(super) const AWAY: Env = Env {
         viewed: None,
         typing: &not_typing,
     };
@@ -480,7 +512,11 @@ mod tests {
         a.hook(T, &event, &AWAY);
     }
 
-    fn message(text: &str) -> Message {
+    pub(super) fn stop(a: &mut Agents) {
+        hook(a, json!({"hook_event_name": "Stop"}));
+    }
+
+    pub(super) fn message(text: &str) -> Message {
         Message {
             time: "09:00".into(),
             from: Some(TermId(2)),
@@ -495,6 +531,8 @@ mod tests {
             to_space: None,
             from_name: None,
             to_name: None,
+            id: 0,
+            re: None,
         }
     }
 

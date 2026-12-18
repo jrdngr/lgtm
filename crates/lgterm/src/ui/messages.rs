@@ -10,20 +10,22 @@ use gpui::{Context, Window};
 
 use super::Workspace;
 use crate::agents::Message;
-use crate::agents::messages::SpaceTag;
 use crate::agents::messages::clock;
-use crate::ipc::Reply;
+use crate::agents::messages::{Re, SpaceTag};
 use crate::model::{Tab, TermId};
 
 impl Workspace {
+    /// Sends `text` to the agent in `to`, answering message `re`, and returns its number.
     pub(super) fn send_message(
         &mut self,
         from: Option<TermId>,
         to: TermId,
         text: String,
+        re: Option<Re>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Reply {
+    ) -> Result<u64, String> {
+        let id = self.agents.next_id();
         let message = Message {
             time: clock(),
             from,
@@ -40,11 +42,11 @@ impl Workspace {
             to_space: self.space_tag(to),
             from_name: from.and_then(|f| self.model.name(f).map(str::to_owned)),
             to_name: self.model.name(to).map(str::to_owned),
+            id,
+            re,
         };
-        match self.with_agents(window, cx, |a, env| a.send(message, env)) {
-            Ok(outcome) => Reply::Ok(outcome.into()),
-            Err(e) => Reply::Err(e),
-        }
+        self.with_agents(window, cx, |a, env| a.send(message, env))?;
+        Ok(id)
     }
 }
 

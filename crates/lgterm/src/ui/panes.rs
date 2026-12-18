@@ -12,7 +12,7 @@ use super::branch::{Kid, Owner};
 use super::menu::For;
 use super::space_drag::{self, DragsSpace};
 use super::tab_drag::{self, DragsTab, TAB_STRIP};
-use super::{MovesWindow, Workspace, badge, expand, folded};
+use super::{MovesWindow, Workspace, badge, expand, folded, tip};
 use crate::ipc::Place;
 use crate::model::{Axis, Slot, SlotId, Space, Split, SplitId, Spot, Tab, Tree};
 use crate::theme;
@@ -443,6 +443,9 @@ impl Workspace {
                             .map(|s| self.mark(s)),
                     )
                     .children(tab.term().and_then(|t| self.waiting_mark(t, cx)))
+                    .when_some(tab.term().and_then(|t| self.agents.line(t)), |d, line| {
+                        d.tooltip(tip::tip(line.to_owned()))
+                    })
                     .when(active, |d| {
                         d.child(
                             div()

@@ -91,6 +91,8 @@ mod tests {
             to_space: None,
             from_name: None,
             to_name: None,
+            id: 0,
+            re: None,
         }
     }
 

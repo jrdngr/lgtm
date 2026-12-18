@@ -126,6 +126,15 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// A strip tab's tooltip: its name, and its agent's status line under it.
+    fn strip_tip(&self, tab: Tab) -> String {
+        let label = self.term_label(tab);
+        match tab.term().and_then(|t| self.agents.line(t)) {
+            Some(line) => format!("{label}\n{line}"),
+            None => label,
+        }
+    }
+
     /// A tab in a folded split's strip: its agent's icon, or a terminal's, with its mark on
     /// the corner.
     fn strip_tab(&self, tab: Tab, active: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -142,7 +151,7 @@ impl Workspace {
             .size(theme::ui(24.))
             .justify_center()
             .when(active, |d| d.bg(rgb(theme::TAB_ACTIVE)))
-            .tooltip(tip::tip(self.term_label(tab)))
+            .tooltip(tip::tip(self.strip_tip(tab)))
             .child(icon)
             .children(tab.term().and_then(|t| self.agents.shown(t)).map(|s| {
                 div()

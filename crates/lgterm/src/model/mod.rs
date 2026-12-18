@@ -414,6 +414,24 @@ impl Model {
         Some(new)
     }
 
+    /// Opens a tab at `at` in split `split` and focuses it, or at the end of the focused split
+    /// when that split is gone.
+    pub fn reopen_tab(&mut self, split: SplitId, at: usize) -> TermId {
+        if !self.spaces.iter().any(|s| s.splits.contains(split)) {
+            return self.new_tab();
+        }
+        let term = self.term_id();
+        let space = self
+            .spaces
+            .iter_mut()
+            .find(|s| s.splits.contains(split))
+            .expect("space");
+        let tabs = &mut space.splits.find_mut(split).expect("split").tabs;
+        tabs.insert(at.min(tabs.len()), Tab::Term(term));
+        self.focus_tab(Tab::Term(term));
+        term
+    }
+
     /// Splits `at`'s split, leaving focus and zoom as they are.
     pub fn split_split_at(&mut self, at: Tab, axis: Axis) -> Option<TermId> {
         let p = self.locate(at)?;

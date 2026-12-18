@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use gpui::{Context, Window};
 use serde_json::json;
 
+use super::Launch;
 use super::Workspace;
 use crate::agents::{Kind, launch};
 use crate::ipc::{Incoming, Place, Reply, Request};
@@ -16,6 +17,26 @@ impl Workspace {
             Request::Wait { term } => match self.term_arg(&term) {
                 Ok(id) => {
                     self.agents.wait(id, inc.reply);
+                    return;
+                }
+                Err(e) => e,
+            },
+            Request::Ps { term } => match term.map(|t| self.term_arg(&t)).transpose() {
+                Ok(id) => {
+                    self.ps(id, inc.reply, cx);
+                    return;
+                }
+                Err(e) => e,
+            },
+            Request::Send {
+                from,
+                to,
+                text,
+                re,
+                wait: true,
+            } => match self.send_request(from, &to, text, re, window, cx) {
+                Ok(id) => {
+                    self.agents.wait_delivery(id, inc.reply);
                     return;
                 }
                 Err(e) => e,
@@ -42,15 +63,60 @@ impl Workspace {
             .ok_or_else(|| Reply::Err(format!("no terminal {term}")))
     }
 
+    /// `term`, when the space it's in isn't locked and, asked from terminal `by`, `by` opened
+    /// it, directly or through the terminals it opened.
+    fn owned_arg(&self, term: &str, by: Option<&str>, verb: &str) -> Result<TermId, Reply> {
+        let id = self.term_arg(term)?;
+        self.unlocked(Tab::Term(id))?;
+        match by.and_then(TermId::parse) {
+            Some(by) if !self.model.opened_by(id, by) => Err(Reply::Err(format!(
+                "{id} isn't yours to {verb}: you can {verb} terminals you opened and the ones \
+                 they opened"
+            ))),
+            _ => Ok(id),
+        }
+    }
+
+    /// Queues a message from `lgterm send` and returns its number.
+    fn send_request(
+        &mut self,
+        from: Option<String>,
+        to: &str,
+        text: String,
+        re: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<u64, Reply> {
+        let to = self.term_arg(to)?;
+        let from = from.and_then(|f| TermId::parse(&f));
+        let re = re
+            .map(|id| {
+                self.agents
+                    .re(id)
+                    .ok_or_else(|| Reply::Err(format!("no message #{id}")))
+            })
+            .transpose()?;
+        self.send_message(from, to, text, re, window, cx)
+            .map_err(Reply::Err)
+    }
+
     fn reply(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) -> Reply {
         let result = (|| -> Result<Reply, Reply> {
             Ok(match request {
-                Request::Hook { term, event } => {
+                Request::Hook { term, event, pid } => {
                     let id = self.term_arg(&term)?;
-                    let out = self.with_agents(window, cx, |a, env| a.hook(id, &event, env));
+                    let own = pid.and_then(|p| self.hook_is_own(id, p as i32, cx));
+                    let out =
+                        self.with_agents(window, cx, |a, env| a.hook_from(id, &event, env, own));
                     Reply::Ok(out.unwrap_or_default())
                 }
-                Request::Ls { json } => Reply::Ok(self.list(json)),
+                Request::Ls { json, tree } => Reply::Ok(self.list(json, tree, cx)),
+                Request::Status { term, text } => {
+                    let id = self.term_arg(&term)?;
+                    self.agents.set_line(id, &text);
+                    cx.notify();
+                    Reply::Ok(String::new())
+                }
                 Request::Open {
                     from,
                     place,
@@ -60,6 +126,7 @@ impl Workspace {
                     by,
                     agent,
                     name,
+                    prompt,
                 } => {
                     let from = match from {
                         Some(f) => Some(Tab::Term(self.term_arg(&f)?)),
@@ -69,13 +136,20 @@ impl Workspace {
                         self.unlocked(at)?;
                     }
                     let kind = agent.as_deref().map(agent_kind).transpose()?;
-                    let argv = match kind {
-                        Some(kind) => self.agent_argv(kind, &argv),
-                        None => argv,
+                    let mut launch = Launch {
+                        kind,
+                        args: argv,
+                        prompt,
+                        cwd: PathBuf::new(),
                     };
+                    let argv = self.launch_argv(&launch);
                     let id = self
                         .open(from, place, cwd, &argv, focus, window, cx)
                         .map_err(Reply::Err)?;
+                    launch.cwd = self.cwd_of(Tab::Term(id));
+                    if let Some(t) = self.terms.get_mut(&id) {
+                        t.launch = Some(launch);
+                    }
                     if let Some(by) = by.as_deref().and_then(TermId::parse) {
                         self.model.set_opener(id, by);
                     }
@@ -87,10 +161,13 @@ impl Workspace {
                     }
                     Reply::Ok(id.to_string())
                 }
-                Request::Send { from, to, text } => {
-                    let to = self.term_arg(&to)?;
-                    let from = from.and_then(|f| TermId::parse(&f));
-                    self.send_message(from, to, text, window, cx)
+                Request::Send {
+                    from, to, text, re, ..
+                } => {
+                    let id = self.send_request(from, &to, text, re, window, cx)?;
+                    let queued = self.agents.messages.iter().any(|m| m.id == id && m.queued);
+                    let word = if queued { "queued" } else { "sent" };
+                    Reply::Ok(format!("{word} #{id}"))
                 }
                 Request::Type { to, text, enter } => {
                     let to = self.term_arg(&to)?;
@@ -136,20 +213,18 @@ impl Workspace {
                     Reply::Ok(String::new())
                 }
                 Request::Close { term, by } => {
-                    let id = self.term_arg(&term)?;
-                    self.unlocked(Tab::Term(id))?;
-                    if let Some(by) = by.as_deref().and_then(TermId::parse)
-                        && !self.model.opened_by(id, by)
-                    {
-                        return Err(Reply::Err(format!(
-                            "{id} isn't yours to close: you can close terminals you opened and \
-                             the ones they opened"
-                        )));
-                    }
+                    let id = self.owned_arg(&term, by.as_deref(), "close")?;
                     self.close(Tab::Term(id), window, cx);
                     Reply::Ok(String::new())
                 }
-                Request::Wait { .. } => unreachable!("waits are handled before"),
+                Request::Respawn { term, by, prompt } => {
+                    let id = self.owned_arg(&term, by.as_deref(), "respawn")?;
+                    self.respawn(id, prompt, window, cx).map_err(Reply::Err)?;
+                    Reply::Ok(String::new())
+                }
+                Request::Wait { .. } | Request::Ps { .. } => {
+                    unreachable!("handled before")
+                }
             })
         })();
         result.unwrap_or_else(|e| e)
@@ -164,10 +239,16 @@ impl Workspace {
     /// Opens a tab beside the focused one running `kind`.
     pub(super) fn open_agent(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         let argv = self.agent_argv(kind, &[]);
-        if let Ok(id) = self.open(None, Place::Tab, None, &argv, true, window, cx)
-            && let Some(t) = self.terms.get_mut(&id)
-        {
-            t.hint = Some(kind);
+        if let Ok(id) = self.open(None, Place::Tab, None, &argv, true, window, cx) {
+            let cwd = self.cwd_of(Tab::Term(id));
+            if let Some(t) = self.terms.get_mut(&id) {
+                t.hint = Some(kind);
+                t.launch = Some(Launch {
+                    kind: Some(kind),
+                    cwd,
+                    ..Launch::default()
+                });
+            }
         }
     }
 
@@ -220,40 +301,6 @@ impl Workspace {
             .map(|t| json!({ "id": t.to_string(), "label": self.term_label(Tab::Term(t)) }))
             .collect();
         serde_json::to_string(&agents).unwrap_or_default()
-    }
-
-    fn list(&self, as_json: bool) -> String {
-        let focused = self.model.term();
-        let mut rows = Vec::new();
-        for space in &self.model.spaces {
-            let space_label = self.space_label(space);
-            for term in space.terms() {
-                rows.push(json!({
-                    "id": term.to_string(),
-                    "label": self.term_label(Tab::Term(term)),
-                    "status": self.agents.status(term).map(|s| s.name()),
-                    "space": space_label,
-                    "cwd": self.cwd_of(Tab::Term(term)),
-                    "focused": Some(term) == focused,
-                }));
-            }
-        }
-        if as_json {
-            return serde_json::to_string_pretty(&rows).unwrap_or_default();
-        }
-        rows.iter()
-            .map(|r| {
-                format!(
-                    "{}{:<5} {:<8} {} · {}",
-                    if r["focused"] == true { "*" } else { " " },
-                    r["id"].as_str().unwrap_or_default(),
-                    r["status"].as_str().unwrap_or("-"),
-                    r["space"].as_str().unwrap_or_default(),
-                    r["label"].as_str().unwrap_or_default(),
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
     }
 }
 

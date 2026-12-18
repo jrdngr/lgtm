@@ -9,6 +9,7 @@ actions!(
     [
         NewTab,
         CloseTab,
+        ReopenTab,
         NextTab,
         PrevTab,
         SplitRight,
@@ -66,6 +67,7 @@ macro_rules! commands {
 commands! {
     "New tab", ["cmd-t"], NewTab;
     "Close tab", ["cmd-w"], CloseTab;
+    "Reopen closed tab", ["cmd-shift-t"], ReopenTab;
     "Next tab", ["ctrl-tab", "cmd-shift-]", "cmd-}"], NextTab;
     "Previous tab", ["ctrl-shift-tab", "cmd-shift-[", "cmd-{"], PrevTab;
     "Split right", ["cmd-d"], SplitRight;

@@ -9,6 +9,7 @@ mod input;
 mod ipc;
 mod model;
 mod procinfo;
+mod procs;
 mod settings;
 mod space_colors;
 mod state;

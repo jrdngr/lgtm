@@ -15,6 +15,7 @@ mod keybinds;
 mod layout_box;
 mod lgtm_pane;
 mod list_drop;
+mod listing;
 mod marks;
 mod menu;
 mod message_body;
@@ -22,7 +23,9 @@ mod messages;
 mod overlay;
 mod palette;
 mod panes;
+mod procs;
 mod rename;
+mod reopen;
 mod restore;
 mod screens;
 mod scrollbar;
@@ -37,6 +40,8 @@ mod tip;
 mod toasts;
 mod update;
 mod waiting;
+
+pub use reopen::Launch;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -81,6 +86,8 @@ pub struct Workspace {
     selected: Vec<SpaceId>,
     /// Tabs picked with ⌘-click, which drag together.
     picked: Vec<Tab>,
+    /// Tabs closed lately, the last at the end, to reopen.
+    closed: Vec<reopen::Closed>,
     home: Option<PathBuf>,
     /// What an unnamed space with no terminal is called.
     home_name: String,
@@ -133,6 +140,7 @@ impl Workspace {
             tab_drop: Default::default(),
             selected: Vec::new(),
             picked: Vec::new(),
+            closed: Vec::new(),
             home,
             home_name,
             settings,
@@ -303,6 +311,7 @@ impl Workspace {
 
     fn close(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         if let Tab::Term(term) = tab {
+            self.remember_closed(term);
             self.terms.remove(&term);
             self.agents.closed(term);
             self.run_effects(cx);
