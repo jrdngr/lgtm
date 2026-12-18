@@ -67,7 +67,9 @@ impl Workspace {
         procs::descendants(shell)
             .into_iter()
             .filter_map(|pid| Some((pid, agent_kind(pid)?)))
-            .filter(|&(pid, _)| !owner::is_own(pid, front, &System))
+            .filter(|&(pid, _)| {
+                !owner::is_own(pid, front, &System) && !owner::is_helper(pid, &System)
+            })
             .collect()
     }
 

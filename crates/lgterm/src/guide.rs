@@ -23,6 +23,10 @@ in panes (splits), panes in spaces, and spaces in the window's layout.
 - Each command prints the new terminal's id. You are its opener.
 - Build a grid by splitting: split --right once, then split the new pane --down, then split
   each of those --right with --from.
+- Every brief says: one agent per terminal; open a tab with lgterm for another agent, never a
+  background session like claude -p in your own terminal.
+- Right after starting agents, run lgterm ls and lgterm ps to see they came up as expected.
+  Run lgterm ps again whenever the machine is slow, to find which terminal is busy.
 
 ## Talking
 
@@ -34,7 +38,9 @@ in panes (splits), panes in spaces, and spaces in the window's layout.
   lgterm read t9 [--lines 50]      the text on t9's screen
   lgterm status "phase 2: tests"   say what you're doing; shown in ls and on your tab
   lgterm ls [--json] [--tree]      every terminal: id, status, space, name, status line;
-                                   --tree puts each under the terminal that opened it
+                                   --tree puts each under the terminal that opened it;
+                                   "also running" names other agents in a terminal, as
+                                   they were when ls ran
   lgterm ps [t9]                   CPU and memory per terminal, or t9's heaviest processes
 
 send prints the message's number and whether it went in or was queued. Messages arrive as
@@ -47,7 +53,8 @@ send waits for its turn and never lands in what the user is typing.
 Address terminals by id, never by name: a new tab can take an old tab's name. When you talk
 to the user, call terminals by their tab names, which is what the user sees.
 
-Set a status line when you start a phase of work, and keep it short.
+Set a status line when you start a phase of work. Keep it short, and leave out your name:
+your tab already shows it.
 
 ## Cleaning up
 
@@ -60,7 +67,8 @@ processes included.
 
 respawn ends what a terminal runs and starts it again in the same tab, with the same id and
 the brief it was opened with, or a new one from --prompt-file. Messages queued for the old
-agent are dropped.
+agent are dropped. When an agent loses its context or goes off track, respawn it with an
+updated brief rather than opening a new tab: the agents that know its id keep reaching it.
 
 ## Limits
 

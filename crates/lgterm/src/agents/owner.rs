@@ -49,6 +49,14 @@ pub fn is_own(agent: i32, front: i32, look: &impl Lookup) -> bool {
     false
 }
 
+/// Whether agent process `pid` was started straight by another agent process, not through a
+/// shell: the agent running its own program for a moment, like its search tool, rather than
+/// a session of its own.
+pub fn is_helper(pid: i32, look: &impl Lookup) -> bool {
+    look.parent(pid)
+        .is_some_and(|up| look.kind(up) == Proc::Agent)
+}
+
 /// Whether a process is a shell, by its name.
 pub fn is_shell(name: &str) -> bool {
     matches!(
@@ -95,6 +103,19 @@ mod tests {
         assert!(is_own(11, 11, &t));
         assert_eq!(agent_of(14, &t), Some(13));
         assert!(!is_own(13, 11, &t));
+    }
+
+    #[test]
+    fn an_agent_running_its_own_binary_is_a_helper_not_a_session() {
+        // 11 claude › 16 claude (its search tool); 11 › 12 tool shell › 13 claude -p
+        let t = tree(&[
+            (11, 10, Agent),
+            (12, 11, Shell),
+            (13, 12, Agent),
+            (16, 11, Agent),
+        ]);
+        assert!(is_helper(16, &t));
+        assert!(!is_helper(13, &t));
     }
 
     #[test]
