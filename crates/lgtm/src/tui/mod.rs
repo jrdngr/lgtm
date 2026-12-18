@@ -385,11 +385,18 @@ impl App {
     }
 
     /// Goes to the review from the editor, on `path`'s `line`, opening the working copy's
-    /// review when none is open.
+    /// review when none is open, or when the open one doesn't change `path` and the working
+    /// copy does.
     fn show_review(&mut self, path: &str, line: u32, text: &str) {
-        match self.review.is_some() {
-            true => self.reload(),
-            false => self.open(Target::Revset("@".into())),
+        let stale = self.review.as_ref().is_none_or(|r| {
+            !path.is_empty()
+                && !r.working_copy()
+                && !r.changes_file(path)
+                && self.buffers.changed(path)
+        });
+        match stale {
+            false => self.reload(),
+            true => self.open(Target::Revset("@".into())),
         }
         if let Some(r) = self.review.as_mut().filter(|_| !path.is_empty()) {
             r.go_to_line(path, line, text);

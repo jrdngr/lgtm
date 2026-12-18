@@ -37,15 +37,20 @@ impl Review {
     /// nearest it: now when the diff has the file, and again once the next load is in.
     pub fn go_to_line(&mut self, path: &str, line: u32, text: &str) {
         let spot = Spot::line(path, line, text);
-        if self.files.iter().any(|f| f.path == path) {
+        if self.changes_file(path) {
             self.cursor = spot.find(&self.files, &self.lines);
             self.pinned = false;
         }
         self.goto = Some(spot);
     }
 
+    /// Whether the diff has `path`.
+    pub fn changes_file(&self, path: &str) -> bool {
+        self.files.iter().any(|f| f.path == path)
+    }
+
     pub(super) fn go_to(&mut self, spot: Spot) {
-        if !self.files.iter().any(|f| f.path == spot.path()) {
+        if !self.changes_file(spot.path()) {
             self.notice = Some(format!("no changes in {}", spot.path()));
             return;
         }

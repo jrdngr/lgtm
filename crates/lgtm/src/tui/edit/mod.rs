@@ -352,6 +352,11 @@ impl Editor {
         self.sidebar.decor = decor;
     }
 
+    /// Whether the working copy changes `path`, as the trees color it.
+    pub fn changed(&self, path: &str) -> bool {
+        self.sidebar.decor.file(path).is_some()
+    }
+
     /// Takes files written outside: heat for them, word to the language servers, and whether
     /// the file list needs reading again because files came or went.
     pub fn written(&mut self, paths: &[String]) -> bool {
