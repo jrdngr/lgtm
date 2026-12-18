@@ -60,33 +60,56 @@ impl Review {
         let texts: Vec<String> = self
             .lines
             .iter()
-            .map(|&line| match line {
-                Line::Code {
-                    file,
-                    hunk,
-                    old,
-                    new,
-                    part,
-                } => {
-                    let rows = &self.files[file].hunks[hunk].rows;
-                    let at = if self.split { new.or(old) } else { old };
-                    let text = at.map_or("", |i| rows[i].text.as_str());
-                    if !self.wrap {
-                        return text.to_string();
-                    }
-                    let span = code_parts(text, width).get(part).cloned().unwrap_or(0..0);
-                    text.chars().skip(span.start).take(span.len()).collect()
-                }
-                _ => String::new(),
-            })
+            .map(|&line| self.line_text(line, width))
             .collect();
         texts.join("\n")
     }
 
-    /// The text selected in the review, if any.
+    fn line_text(&self, line: Line, width: usize) -> String {
+        let Line::Code {
+            file,
+            hunk,
+            old,
+            new,
+            part,
+        } = line
+        else {
+            return String::new();
+        };
+        let rows = &self.files[file].hunks[hunk].rows;
+        let at = if self.split { new.or(old) } else { old };
+        let text = at.map_or("", |i| rows[i].text.as_str());
+        if !self.wrap {
+            return text.to_string();
+        }
+        let span = code_parts(text, width).get(part).cloned().unwrap_or(0..0);
+        text.chars().skip(span.start).take(span.len()).collect()
+    }
+
+    /// The text selected in the review, if any: the `v` selection's, else the code of the
+    /// selected lines.
     pub fn selected(&self) -> Option<String> {
-        let s = self.selecting.as_ref()?;
-        Some(self.selected_text(&s.buf)).filter(|t| !t.is_empty())
+        let text = match self.selecting.as_ref() {
+            Some(s) => self.selected_text(&s.buf),
+            None => self.selected_lines_text()?,
+        };
+        Some(text).filter(|t| !t.is_empty())
+    }
+
+    /// The code of the selected lines. Lines a wrapped row continues on join without a newline.
+    fn selected_lines_text(&self) -> Option<String> {
+        let width = self.code_width();
+        let mut out = String::new();
+        for &line in &self.lines[self.selection()?] {
+            let Line::Code { part, .. } = line else {
+                continue;
+            };
+            if part == 0 && !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(&self.line_text(line, width));
+        }
+        Some(out)
     }
 
     /// The selected text. Lines a wrapped row continues on join without a newline.
@@ -380,5 +403,38 @@ mod tests {
         press(&mut r, KeyCode::Char('l'));
         let b = &r.selecting.as_ref().unwrap().buf;
         assert_eq!(r.selected_text(b), "old a0");
+    }
+
+    #[test]
+    fn dragged_lines_are_the_selection_and_cmd_c_starts_no_comment() {
+        let mut r = review();
+        r.diff_area = ratatui::layout::Rect::new(0, 0, 80, 10);
+        let at = |kind, row| MouseEvent {
+            kind,
+            column: CODE_X + 3,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        r.mouse(at(MouseEventKind::Down(MouseButton::Left), 1), None);
+        r.mouse(at(MouseEventKind::Drag(MouseButton::Left), 2), None);
+        r.mouse(at(MouseEventKind::Up(MouseButton::Left), 2), None);
+        assert_eq!(r.selected().as_deref(), Some("  old a0\n  new a0"));
+        r.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::SUPER), None);
+        assert!(!r.typing());
+        assert_eq!(r.selection(), Some(1..=2));
+    }
+
+    #[test]
+    fn selected_wrapped_lines_join_back_into_their_row() {
+        let mut r = review();
+        r.width = CODE_X as usize + 5;
+        press(&mut r, KeyCode::Char(' '));
+        press(&mut r, KeyCode::Char('w'));
+        r.cursor = 1;
+        press(&mut r, KeyCode::Char('x'));
+        press(&mut r, KeyCode::Char('J'));
+        press(&mut r, KeyCode::Char('J'));
+        press(&mut r, KeyCode::Char('J'));
+        assert_eq!(r.selected().as_deref(), Some("  old a0\n  "));
     }
 }

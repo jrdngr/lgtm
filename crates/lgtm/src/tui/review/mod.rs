@@ -649,6 +649,10 @@ impl Review {
             self.select_key(key);
             return Outcome::None;
         }
+        // ⌘ keys never run the plain keys they share a letter with.
+        if key.modifiers.contains(KeyModifiers::SUPER) {
+            return Outcome::None;
+        }
         if let KeyCode::Char(c) = key.code
             && !ctrl
             && !alt
