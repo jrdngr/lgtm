@@ -11,6 +11,7 @@ mod expand;
 mod folded;
 mod groups;
 mod header;
+mod keybinds;
 mod layout_box;
 mod lgtm_pane;
 mod list_drop;

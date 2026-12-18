@@ -138,22 +138,7 @@ impl Workspace {
                             .ml_auto()
                             .flex()
                             .gap(px(4.))
-                            .children(keys.into_iter().map(|k| {
-                                div()
-                                    .min_w(px(20.))
-                                    .h(theme::ui(20.))
-                                    .px(px(5.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .border_1()
-                                    .border_color(rgb(theme::CARD_BORDER))
-                                    .rounded(px(5.))
-                                    .bg(rgb(theme::CARD))
-                                    .text_size(theme::ui(11.))
-                                    .text_color(rgb(theme::TEXT_SPACE))
-                                    .child(k)
-                            })),
+                            .children(keys.into_iter().map(chip)),
                     )
                     .on_click(cx.listener(move |w, _, window, cx| {
                         let query = w.palette().map(|p| p.query.clone());
@@ -240,6 +225,24 @@ fn name(text: &str, hits: &[usize], on: bool) -> StyledText {
         }
     }
     StyledText::new(text.to_owned()).with_runs(runs)
+}
+
+/// One key of a shortcut, drawn as a keycap.
+pub(super) fn chip(key: String) -> gpui::Div {
+    div()
+        .min_w(px(20.))
+        .h(theme::ui(20.))
+        .px(px(5.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_1()
+        .border_color(rgb(theme::CARD_BORDER))
+        .rounded(px(5.))
+        .bg(rgb(theme::CARD))
+        .text_size(theme::ui(11.))
+        .text_color(rgb(theme::TEXT_SPACE))
+        .child(key)
 }
 
 #[cfg(test)]

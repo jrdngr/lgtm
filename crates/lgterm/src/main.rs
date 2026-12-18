@@ -23,7 +23,7 @@ use gpui::{App, AppContext, Menu, MenuItem, TitlebarOptions, WindowOptions, poin
 
 use terminal::FontSize;
 use ui::Workspace;
-use ui::actions::{self, OpenSettings, Quit};
+use ui::actions::{self, OpenKeybinds, OpenSettings, Quit};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -49,6 +49,7 @@ fn main() {
         fonts::load(cx);
         cx.set_menus([Menu::new("lgterm").items([
             MenuItem::action("Settings…", OpenSettings),
+            MenuItem::action("Keybinds…", OpenKeybinds),
             MenuItem::separator(),
             MenuItem::action("Quit lgterm", Quit),
         ])]);

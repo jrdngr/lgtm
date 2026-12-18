@@ -39,6 +39,7 @@ actions!(
         ToggleSidebar,
         TogglePalette,
         OpenSettings,
+        OpenKeybinds,
         Find,
         FontBigger,
         FontSmaller,
@@ -95,6 +96,7 @@ commands! {
     "Toggle sidebar", ["cmd-b"], ToggleSidebar;
     "Command palette", ["cmd-shift-p", "cmd-k"], TogglePalette;
     "Settings", ["cmd-,"], OpenSettings;
+    "Keybinds", [], OpenKeybinds;
     "Find", ["cmd-f"], Find;
     "Bigger text", ["cmd-=", "cmd-+"], FontBigger;
     "Smaller text", ["cmd--"], FontSmaller;

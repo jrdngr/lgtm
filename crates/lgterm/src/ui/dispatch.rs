@@ -130,6 +130,7 @@ impl Render for Workspace {
         )
         .on_action(cx.listener(|w, _: &TogglePalette, win, cx| w.toggle_palette(win, cx)))
         .on_action(cx.listener(|w, _: &OpenSettings, win, cx| w.open_settings(win, cx)))
+        .on_action(cx.listener(|w, _: &OpenKeybinds, win, cx| w.open_keybinds(win, cx)))
         .on_action(cx.listener(|w, _: &Find, win, cx| {
             if let Some(t) = w.model.term().and_then(|t| w.terms.get(&t)) {
                 t.view.update(cx, |v, cx| v.open_find(win, cx));
@@ -159,6 +160,7 @@ impl Render for Workspace {
         .children(self.render_tab_drop(cx))
         .children(self.render_palette(cx))
         .children(self.render_settings(window, cx))
+        .children(self.render_keybinds(window, cx))
         .children(self.render_confirm(cx))
         .children(self.render_layout_list())
         .children(self.render_menu(cx))

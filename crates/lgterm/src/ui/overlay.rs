@@ -1,5 +1,5 @@
-//! What sits over the window and has the keyboard: a rename, the palette, Settings, or a
-//! delete to confirm. One at a time.
+//! What sits over the window and has the keyboard: a rename, the palette, Settings,
+//! Keybinds, or a delete to confirm. One at a time.
 
 use gpui::{
     AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -20,6 +20,10 @@ pub enum Overlay {
         focus: FocusHandle,
         _blur: Subscription,
         commands: Vec<CommandBox>,
+    },
+    Keybinds {
+        focus: FocusHandle,
+        _blur: Subscription,
     },
     Confirm(Confirm),
     /// Leaves the keyboard where it is.
@@ -55,7 +59,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Takes the palette or Settings down and gives the keyboard back.
+    /// Takes the palette, Settings or Keybinds down and gives the keyboard back.
     pub(super) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = None;
         self.focus_current(window, cx);
