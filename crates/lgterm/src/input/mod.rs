@@ -1,9 +1,10 @@
-//! A one-line text box: click to place the cursor, drag or shift-click to select, double-click
-//! for a word, and the usual Mac editing keys.
+//! A text box, one line or wrapping onto more: click to place the cursor, drag or shift-click
+//! to select, double-click for a word, and the usual Mac editing keys.
 
 mod edit;
 mod element;
 mod ime;
+mod wrapped;
 
 use std::ops::Range;
 
@@ -15,6 +16,7 @@ use gpui::{
 };
 
 use element::TextElement;
+use wrapped::WrappedElement;
 
 actions!(
     text_input,
@@ -75,6 +77,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("cmd-c", Copy, c),
         KeyBinding::new("cmd-x", Cut, c),
         KeyBinding::new("enter", Submit, c),
+        KeyBinding::new("cmd-enter", Submit, c),
     ]);
 }
 
@@ -99,6 +102,10 @@ pub struct TextInput {
     dragging: bool,
     /// As wide as its text, instead of filling its parent.
     fit: bool,
+    /// Wraps onto more lines instead of scrolling sideways.
+    wrap: bool,
+    /// The wrapped text as last drawn, with its line height.
+    wrapped: Option<(gpui::WrappedLine, Pixels)>,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -124,12 +131,20 @@ impl TextInput {
             scroll: px(0.),
             dragging: false,
             fit: false,
+            wrap: false,
+            wrapped: None,
         }
     }
 
     /// Makes the box as wide as its text.
     pub fn fit(mut self) -> Self {
         self.fit = true;
+        self
+    }
+
+    /// Wraps the text onto as many lines as it needs, growing downward.
+    pub fn wrap(mut self) -> Self {
+        self.wrap = true;
         self
     }
 
@@ -209,6 +224,11 @@ impl TextInput {
     }
 
     fn index_at(&self, p: Point<Pixels>) -> usize {
+        if let (Some(bounds), Some((line, lh))) = (self.bounds, &self.wrapped) {
+            return line
+                .closest_index_for_position(p - bounds.origin, *lh)
+                .unwrap_or_else(|i| i);
+        }
         let (Some(bounds), Some(line)) = (self.bounds, &self.line) else {
             return 0;
         };
@@ -245,7 +265,11 @@ impl Render for TextInput {
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .map(|d| if self.fit { d.h_full() } else { d.size_full() })
+            .map(|d| match (self.fit, self.wrap) {
+                (true, _) => d.h_full(),
+                (_, true) => d.w_full(),
+                _ => d.size_full(),
+            })
             .flex()
             .items_center()
             .cursor(CursorStyle::IBeam)
@@ -320,6 +344,12 @@ impl Render for TextInput {
                 cx.listener(|t, _, _, _| t.dragging = false),
             )
             .on_mouse_move(cx.listener(Self::mouse_move))
-            .child(TextElement { input: cx.entity() })
+            .map(|d| {
+                if self.wrap {
+                    d.child(WrappedElement { input: cx.entity() })
+                } else {
+                    d.child(TextElement { input: cx.entity() })
+                }
+            })
     }
 }

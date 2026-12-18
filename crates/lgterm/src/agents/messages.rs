@@ -116,7 +116,16 @@ pub fn envelope(m: &Message) -> String {
                 text = m.text,
             )
         }
-        None => format!("[lgterm message] {}", m.text),
+        None => match &m.re {
+            Some(r) => format!(
+                "[lgterm message #{id} from the user, re #{re} \"{line}\"] {text}",
+                id = m.id,
+                re = r.id,
+                line = r.line,
+                text = m.text,
+            ),
+            None => format!("[lgterm message] {}", m.text),
+        },
     }
 }
 
@@ -150,6 +159,17 @@ mod tests {
         assert!(e.starts_with("[lgterm message #42 from t2 · Review keys] tests pass"));
         assert!(e.contains("lgterm send t2 --re 42 \"...\""));
         assert_eq!(envelope(&message(None)), "[lgterm message] tests pass");
+        let answer = Message {
+            re: Some(Re {
+                id: 41,
+                line: "Q3 — Where it goes".into(),
+            }),
+            ..message(None)
+        };
+        assert_eq!(
+            envelope(&answer),
+            "[lgterm message #42 from the user, re #41 \"Q3 — Where it goes\"] tests pass"
+        );
     }
 
     #[test]

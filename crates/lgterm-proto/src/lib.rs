@@ -98,6 +98,23 @@ pub enum Request {
         #[serde(default)]
         wait: bool,
     },
+    /// A question for the user from the agent in `term`, in the qq shape, held until question
+    /// `after` is answered if given. Replies with its number.
+    Ask {
+        term: String,
+        text: String,
+        #[serde(default)]
+        after: Option<u64>,
+    },
+    /// Withdraws question `id`, which the agent in `term` asked.
+    Unask {
+        term: String,
+        id: u64,
+    },
+    /// The questions the agent in `term` has open.
+    Questions {
+        term: String,
+    },
     /// Sets, or with empty text clears, the status line of the agent in `term`.
     Status {
         term: String,

@@ -26,6 +26,10 @@ const FILES: &[(&str, &[u8])] = &[
     ),
     ("ui/expand.svg", include_bytes!("../icons/ui/expand.svg")),
     (
+        "ui/questions.svg",
+        include_bytes!("../icons/ui/questions.svg"),
+    ),
+    (
         "ui/collapse.svg",
         include_bytes!("../icons/ui/collapse.svg"),
     ),

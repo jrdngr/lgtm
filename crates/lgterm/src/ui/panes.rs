@@ -443,6 +443,7 @@ impl Workspace {
                             .map(|s| self.mark(s)),
                     )
                     .children(tab.term().and_then(|t| self.waiting_mark(t, cx)))
+                    .children(tab.term().and_then(|t| self.question_mark(t, true, cx)))
                     .when_some(tab.term().and_then(|t| self.agents.line(t)), |d, line| {
                         d.tooltip(tip::tip(line.to_owned()))
                     })

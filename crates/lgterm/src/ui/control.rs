@@ -111,6 +111,27 @@ impl Workspace {
                     Reply::Ok(out.unwrap_or_default())
                 }
                 Request::Ls { json, tree } => Reply::Ok(self.list(json, tree, cx)),
+                Request::Ask { term, text, after } => {
+                    let id = self.term_arg(&term)?;
+                    let n = self.ask(id, text, after, cx).map_err(Reply::Err)?;
+                    Reply::Ok(format!("#{n}"))
+                }
+                Request::Unask { term, id } => {
+                    let term = self.term_arg(&term)?;
+                    self.agents.cancel(term, id).map_err(Reply::Err)?;
+                    self.drafts.remove(&id);
+                    if matches!(&self.overlay, Some(super::overlay::Overlay::Questions(a)) if a.current == id)
+                    {
+                        self.close_overlay(window, cx);
+                    }
+                    self.dirty = true;
+                    cx.notify();
+                    Reply::Ok(String::new())
+                }
+                Request::Questions { term } => {
+                    let term = self.term_arg(&term)?;
+                    Reply::Ok(self.question_list(term))
+                }
                 Request::Status { term, text } => {
                     let id = self.term_arg(&term)?;
                     self.agents.set_line(id, &text);

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::agents::{Kind, Message};
+use crate::agents::{Kind, Message, Question};
 use crate::model::legacy::OldModel;
 use crate::model::{Model, Tab, TermId};
 
@@ -25,6 +25,9 @@ pub struct State {
     pub model: Model,
     pub terms: BTreeMap<TermId, SavedTerm>,
     pub messages: Vec<Message>,
+    /// Questions still waiting for the user.
+    #[serde(default)]
+    pub questions: Vec<Question>,
     pub collapsed: Vec<u64>,
     pub sidebar: bool,
     /// The sidebar's width, once the user drags it.
@@ -67,6 +70,7 @@ impl State {
             model,
             terms,
             messages: messages[from..].to_vec(),
+            questions: Vec::new(),
             collapsed,
             sidebar,
             sidebar_width: Some(sidebar_width),

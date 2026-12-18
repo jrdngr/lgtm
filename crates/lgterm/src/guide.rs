@@ -56,6 +56,48 @@ to the user, call terminals by their tab names, which is what the user sees.
 Set a status line when you start a phase of work. Keep it short, and leave out your name:
 your tab already shows it.
 
+## Asking the user
+
+  lgterm ask < question.md            ask the user; prints the question's number, like #57
+  lgterm ask --after 57 < next.md     held until #57 is answered
+  lgterm ask --cancel 57              withdraw #57
+  lgterm questions                    your open questions
+
+Ask when a decision needs the user. The user answers in lgterm's window, not in your
+terminal, so this works while you or other agents are busy. Write the question in the qq
+shape:
+
+  ✅ Q2: <the last decision, from the second question on>
+
+  - <one line per question that decision changed, if any>
+
+  Question 3 of 4
+  Q3 — <subject>
+
+  Context:
+
+  - <only the facts that change the answer>
+
+  Options:
+
+  1. <recommended choice> (recommended)
+     <what it means, one line>
+     - Pro: <what it gets you>
+     - Con: <what it costs>
+     - Risk: <what could go badly wrong>
+  2. <alternative>
+     <what it means, one line>
+     - Pro: ...
+
+  Recommendation: option 1. <why>
+
+ask refuses a question without the `Q<n> — <subject>` line or numbered options. Use --after
+when the answer to an earlier question could change this one. End your turn after asking:
+the answer arrives as "[lgterm message #60 from the user, re #57 "Q3 — ..."]", with the whole
+question you asked after it. An answer picks an option, maybe with notes. A reply instead of
+an option means none fit: that question is closed, so rethink it and ask a new one if you
+still need one. Questions close with your tab, and survive respawn.
+
 ## Cleaning up
 
   lgterm close t9
@@ -73,7 +115,7 @@ updated brief rather than opening a new tab: the agents that know its id keep re
 ## Limits
 
 - The user can lock a space. In a locked space split, tab, space, layout, close, respawn,
-  focus and type are refused; send, wait, read, status, ls and ps still work. Don't work
+  focus and type are refused; send, ask, wait, read, status, ls and ps still work. Don't work
   around a lock; tell the user.
 - One agent per terminal. Don't start other agent sessions in your own terminal, like a
   background claude -p; open a tab for each agent instead.
@@ -82,11 +124,11 @@ updated brief rather than opening a new tab: the agents that know its id keep re
 
 const SKILL: &str = r#"---
 name: lgterm
-description: Use when running in lgterm ($LGTERM_TERMINAL_ID is set) and asked to start, coordinate, message or close other agents, split panes, or set up a team of agents.
+description: Use when running in lgterm ($LGTERM_TERMINAL_ID is set) and asked to start, coordinate, message or close other agents, split panes, set up a team of agents, or ask the user questions.
 ---
 
 Run `lgterm guide` and follow it. It covers starting agents in panes and tabs, messaging
-them, waiting on them, and closing their tabs.
+them, waiting on them, asking the user questions, and closing their tabs.
 "#;
 
 /// Writes the skill into `~/.claude/skills/lgterm` when Claude Code is set up and the file

@@ -24,6 +24,8 @@ pub(super) struct Toast {
     status: Status,
     title: String,
     body: String,
+    /// For a question: shows the question mark, and a click opens the agent's questions.
+    ask: bool,
 }
 
 impl Workspace {
@@ -35,6 +37,43 @@ impl Workspace {
         body: String,
         cx: &mut Context<Self>,
     ) {
+        self.push_toast(term, status, title, body, false, cx);
+    }
+
+    /// A toast for a new question from the agent in `term`.
+    pub(super) fn toast_question(
+        &mut self,
+        term: TermId,
+        title: String,
+        body: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.push_toast(term, Status::Done, title, body, true, cx);
+    }
+
+    /// A toast for an answer that couldn't go to the agent in question `id`'s terminal.
+    pub(super) fn toast_question_error(
+        &mut self,
+        id: u64,
+        title: String,
+        error: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(q) = self.agents.questions.iter().find(|q| q.id == id) {
+            let term = q.term;
+            self.push_toast(term, Status::Blocked, title, error, false, cx);
+        }
+    }
+
+    fn push_toast(
+        &mut self,
+        term: TermId,
+        status: Status,
+        title: String,
+        body: String,
+        ask: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.toast_id += 1;
         let id = self.toast_id;
         self.toasts.retain(|t| t.term != term);
@@ -44,6 +83,7 @@ impl Workspace {
             status,
             title,
             body,
+            ask,
         });
         if self.toasts.len() > MAX {
             self.toasts.remove(0);
@@ -85,7 +125,7 @@ impl Workspace {
             return None;
         }
         let cards = toasts.into_iter().map(|t| {
-            let (id, term) = (t.id, t.term);
+            let (id, term, ask) = (t.id, t.term, t.ask);
             div()
                 .id(("toast", id))
                 .w(px(300.))
@@ -106,8 +146,17 @@ impl Workspace {
                     w.close_toast(id, cx);
                     w.model.focus_term(term);
                     w.focus_current(window, cx);
+                    if ask {
+                        cx.on_next_frame(window, move |w, window, cx| {
+                            w.open_questions(Some(term), None, window, cx)
+                        });
+                    }
                 }))
-                .child(self.mark(t.status))
+                .child(if ask {
+                    super::waiting::question_chip("Q").into_any_element()
+                } else {
+                    self.mark(t.status)
+                })
                 .child(
                     div()
                         .flex_1()

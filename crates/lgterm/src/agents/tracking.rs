@@ -29,7 +29,9 @@ impl Agents {
 
     /// The number the next message gets.
     pub fn next_id(&self) -> u64 {
-        self.messages.iter().map(|m| m.id).max().unwrap_or(0) + 1
+        let messages = self.messages.iter().map(|m| m.id);
+        let questions = self.questions.iter().map(|q| q.id);
+        messages.chain(questions).max().unwrap_or(0) + 1
     }
 
     /// Message `id`, as a reply points to it.

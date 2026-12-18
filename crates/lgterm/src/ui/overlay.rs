@@ -1,5 +1,5 @@
 //! What sits over the window and has the keyboard: a rename, the palette, Settings,
-//! Keybinds, or a delete to confirm. One at a time.
+//! Keybinds, agents' questions, or a delete to confirm. One at a time.
 
 use gpui::{
     AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -28,6 +28,7 @@ pub enum Overlay {
         bar: Scrollbar,
     },
     Confirm(Confirm),
+    Questions(super::questions::Asking),
     /// Leaves the keyboard where it is.
     Menu(Menu),
 }

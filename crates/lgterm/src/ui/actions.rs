@@ -37,6 +37,7 @@ actions!(
         PrevLayout,
         NextWaiting,
         ShowMessages,
+        OpenQuestions,
         ToggleSidebar,
         TogglePalette,
         OpenSettings,
@@ -95,6 +96,7 @@ commands! {
     "Previous layout", ["ctrl-cmd-up"], PrevLayout;
     "Next waiting agent", ["cmd-j"], NextWaiting;
     "Messages", ["cmd-shift-m"], ShowMessages;
+    "Questions", [], OpenQuestions;
     "Toggle sidebar", ["cmd-b"], ToggleSidebar;
     "Command palette", ["cmd-shift-p", "cmd-k"], TogglePalette;
     "Settings", ["cmd-,"], OpenSettings;

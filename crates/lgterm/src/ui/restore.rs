@@ -32,14 +32,16 @@ impl Workspace {
             .collect();
         let mut collapsed: Vec<u64> = self.collapsed.iter().copied().collect();
         collapsed.sort_unstable();
-        State::new(
+        let mut state = State::new(
             self.model.clone(),
             terms,
             &self.agents.messages,
             collapsed,
             self.sidebar,
             self.sidebar_width,
-        )
+        );
+        state.questions = self.agents.questions.clone();
+        state
     }
 
     /// Writes the state if anything changed since the last save.
@@ -60,6 +62,9 @@ impl Workspace {
     pub(super) fn restore(&mut self, state: State, window: &mut Window, cx: &mut Context<Self>) {
         self.model = state.model;
         self.agents.messages = state.messages;
+        let terms = self.model.terms();
+        self.agents.questions = state.questions;
+        self.agents.questions.retain(|q| terms.contains(&q.term));
         self.collapsed = state.collapsed.into_iter().collect();
         self.sidebar = state.sidebar;
         if let Some(w) = state.sidebar_width {

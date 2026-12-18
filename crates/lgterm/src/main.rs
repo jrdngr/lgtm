@@ -46,6 +46,7 @@ fn main() {
         cx.set_app_identity("dev.lgtm.lgterm", "lgterm");
         actions::bind(cx);
         input::bind(cx);
+        ui::questions::bind(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         fonts::load(cx);
         cx.set_menus([Menu::new("lgterm").items([

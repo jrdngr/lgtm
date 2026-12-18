@@ -305,6 +305,7 @@ impl Workspace {
                     .child(self.term_label(term.into())),
             )
             .children(self.waiting_mark(term, cx))
+            .children(self.question_mark(term, false, cx))
             .children(self.agents.shown(term).map(|s| self.mark(s)))
             .on_click(cx.listener(move |w, _, window, cx| {
                 w.model.focus_term(term);

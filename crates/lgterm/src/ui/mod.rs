@@ -24,6 +24,9 @@ mod overlay;
 mod palette;
 mod panes;
 mod procs;
+mod question_layers;
+mod question_view;
+pub mod questions;
 mod rename;
 mod reopen;
 mod restore;
@@ -78,6 +81,9 @@ pub struct Workspace {
     collapsed: HashSet<u64>,
     overlay: Option<Overlay>,
     toasts: Vec<toasts::Toast>,
+    /// Answers being written, by question.
+    drafts: HashMap<u64, questions::Draft>,
+    marks: questions::Marks,
     toast_id: u64,
     space_drop: space_drag::SpaceDrop,
     layout_drop: layout_box::LayoutDrop,
@@ -134,6 +140,8 @@ impl Workspace {
             collapsed: HashSet::new(),
             overlay: None,
             toasts: Vec::new(),
+            drafts: HashMap::new(),
+            marks: Default::default(),
             toast_id: 0,
             space_drop: Default::default(),
             layout_drop: Default::default(),
@@ -314,6 +322,7 @@ impl Workspace {
             self.remember_closed(term);
             self.terms.remove(&term);
             self.agents.closed(term);
+            self.drop_questions(term);
             self.run_effects(cx);
         }
         self.picked.retain(|t| *t != tab);

@@ -119,13 +119,10 @@ impl Render for Workspace {
         }))
         .on_action(cx.listener(|w, _: &CloseSplit, win, cx| w.close_split(win, cx)))
         .on_action(cx.listener(|w, _: &ReopenTab, win, cx| w.reopen(win, cx)))
-        .on_action(cx.listener(|w, _: &NextWaiting, win, cx| {
-            let next = w.agents.next_waiting(&w.model.terms(), w.model.term());
-            if let Some(term) = next {
-                w.model.focus_term(term);
-                w.focus_current(win, cx);
-            }
-        }))
+        .on_action(cx.listener(|w, _: &NextWaiting, win, cx| w.next_waiting(win, cx)))
+        .on_action(
+            cx.listener(|w, _: &OpenQuestions, win, cx| w.open_questions(None, None, win, cx)),
+        )
         .on_action(
             cx.listener(|w, _: &ShowMessages, win, cx| w.apply(win, cx, Model::show_messages)),
         )
@@ -164,6 +161,7 @@ impl Render for Workspace {
         .children(self.render_keybinds(window, cx))
         .children(self.render_confirm(cx))
         .children(self.render_layout_list())
+        .children(self.render_questions(window, cx))
         .children(self.render_menu(cx))
     }
 }

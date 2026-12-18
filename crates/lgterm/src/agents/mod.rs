@@ -6,6 +6,8 @@ pub mod kind;
 pub mod launch;
 pub mod messages;
 pub mod owner;
+pub mod qq;
+pub mod questions;
 pub mod status;
 mod tracking;
 
@@ -18,6 +20,7 @@ use serde_json::{Value, json};
 use crate::model::TermId;
 pub use kind::Kind;
 pub use messages::Message;
+pub use questions::{Question, Response};
 pub use status::Status;
 
 /// Polls in a row with no sign of work before a hooked agent that never said it stopped
@@ -113,6 +116,8 @@ pub struct Seen<'a> {
 pub struct Agents {
     agents: HashMap<TermId, Agent>,
     pub messages: Vec<Message>,
+    /// Questions waiting for the user, oldest first.
+    pub questions: Vec<Question>,
     /// `lgterm wait` calls, by terminal.
     waiters: Vec<(TermId, async_channel::Sender<Reply>)>,
     effects: Vec<Effect>,
@@ -471,20 +476,17 @@ impl Agents {
         Some(text)
     }
 
-    /// The next blocked agent after `from` in `order`, or failing that the next done one.
+    /// The next blocked agent after `from` in `order`, or failing that the next one with a
+    /// question the user can answer, or the next done one.
     pub fn next_waiting(&self, order: &[TermId], from: Option<TermId>) -> Option<TermId> {
         let at = from
             .and_then(|f| order.iter().position(|t| *t == f))
             .unwrap_or(0);
         let after: Vec<TermId> = order.iter().skip(at + 1).chain(order).copied().collect();
-        [Status::Blocked, Status::Done]
-            .into_iter()
-            .find_map(|want| {
-                after
-                    .iter()
-                    .copied()
-                    .find(|t| self.status(*t) == Some(want))
-            })
+        let find = |wanted: &dyn Fn(TermId) -> bool| after.iter().copied().find(|&t| wanted(t));
+        find(&|t| self.status(t) == Some(Status::Blocked))
+            .or_else(|| find(&|t| self.has_answerable(t)))
+            .or_else(|| find(&|t| self.status(t) == Some(Status::Done)))
     }
 }
 
@@ -722,5 +724,25 @@ mod tests {
         a.hook(TermId(1), &json!({"hook_event_name": "PreToolUse"}), &AWAY);
         assert_eq!(a.next_waiting(&order, Some(TermId(2))), Some(TermId(3)));
         assert_eq!(a.next_waiting(&[], None), None);
+    }
+
+    #[test]
+    fn next_waiting_puts_questions_between_blocked_and_done() {
+        let mut a = Agents::default();
+        let stop = json!({"hook_event_name": "Stop"});
+        a.hook(TermId(1), &stop, &AWAY);
+        a.hook(TermId(2), &stop, &AWAY);
+        a.ask(questions::tests::question(0, 3, None)).unwrap();
+        let order = [TermId(1), TermId(2), TermId(3)];
+        assert_eq!(a.next_waiting(&order, Some(TermId(1))), Some(TermId(3)));
+        a.hook(
+            TermId(2),
+            &json!({"hook_event_name": "PermissionRequest"}),
+            &AWAY,
+        );
+        assert_eq!(a.next_waiting(&order, Some(TermId(1))), Some(TermId(2)));
+        a.take_questions(TermId(3));
+        a.hook(TermId(2), &json!({"hook_event_name": "PreToolUse"}), &AWAY);
+        assert_eq!(a.next_waiting(&order, Some(TermId(3))), Some(TermId(1)));
     }
 }

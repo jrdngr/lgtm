@@ -52,7 +52,7 @@ impl Workspace {
 
 impl Workspace {
     /// `t`'s space as it is now, kept with a message for after it closes.
-    fn space_tag(&self, t: TermId) -> Option<SpaceTag> {
+    pub(super) fn space_tag(&self, t: TermId) -> Option<SpaceTag> {
         let s = self.model.space_of(Tab::Term(t))?;
         Some(SpaceTag {
             id: s.id.0,

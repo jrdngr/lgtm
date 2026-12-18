@@ -22,6 +22,9 @@ usage:
     OPEN: [--from T] [--cwd DIR] [--focus] [--name NAME]
           [--agent claude|codex|pi [--prompt-file FILE]] [-- CMD... | -- AGENT ARGS...]
   lgterm send T [--re ID] [--wait] [--timeout SECONDS] MESSAGE...|-
+  lgterm ask [--after ID] [FILE|-]
+  lgterm ask --cancel ID
+  lgterm questions
   lgterm status [TEXT...]
   lgterm type T TEXT... [--enter]
   lgterm wait T [--timeout SECONDS]
@@ -33,8 +36,27 @@ usage:
   lgterm hook [JSON]";
 
 const COMMANDS: &[&str] = &[
-    "ls", "ps", "split", "tab", "space", "layout", "send", "status", "type", "wait", "read",
-    "focus", "close", "respawn", "guide", "hook", "help", "--help", "-h",
+    "ls",
+    "ps",
+    "split",
+    "tab",
+    "space",
+    "layout",
+    "send",
+    "ask",
+    "questions",
+    "status",
+    "type",
+    "wait",
+    "read",
+    "focus",
+    "close",
+    "respawn",
+    "guide",
+    "hook",
+    "help",
+    "--help",
+    "-h",
 ];
 
 /// Whether these arguments launch the app: none, outside an lgterm terminal. Anything else is
@@ -168,14 +190,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             }
         }
         "send" => {
-            let re = f
-                .value("--re")?
-                .map(|id| {
-                    id.trim_start_matches('#')
-                        .parse()
-                        .map_err(|_| format!("bad message id: {id}"))
-                })
-                .transpose()?;
+            let re = f.value("--re")?.map(|id| message_id(&id)).transpose()?;
             let timeout = timeout(&mut f)?;
             let wait = f.switch("--wait") || timeout.is_some();
             let to = f.positional("terminal")?;
@@ -203,6 +218,38 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             let limit = if wait { timeout } else { Some(DEFAULT_WAIT) };
             return Ok(Some((request, limit)));
         }
+        "ask" => {
+            let term = this_term().ok_or("not inside an lgterm terminal")?;
+            if let Some(id) = f.value("--cancel")? {
+                f.done()?;
+                let id = message_id(&id)?;
+                return Ok(Some((Request::Unask { term, id }, Some(DEFAULT_WAIT))));
+            }
+            let after = f.value("--after")?.map(|id| message_id(&id)).transpose()?;
+            let text = match f.args.first().cloned() {
+                Some(path) if path != "-" => {
+                    f.args.remove(0);
+                    std::fs::read_to_string(&path).map_err(|e| format!("reading {path}: {e}"))?
+                }
+                dash => {
+                    if dash.is_some() {
+                        f.args.remove(0);
+                    }
+                    let mut s = String::new();
+                    std::io::stdin()
+                        .read_to_string(&mut s)
+                        .map_err(|e| format!("reading the question: {e}"))?;
+                    s
+                }
+            };
+            if text.trim().is_empty() {
+                return Err("the question is empty".into());
+            }
+            Request::Ask { term, text, after }
+        }
+        "questions" => Request::Questions {
+            term: this_term().ok_or("not inside an lgterm terminal")?,
+        },
         "status" => Request::Status {
             term: this_term().ok_or("not inside an lgterm terminal")?,
             text: std::mem::take(&mut f.args).join(" "),
@@ -265,6 +312,13 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
     };
     f.done()?;
     Ok(Some((request, Some(DEFAULT_WAIT))))
+}
+
+/// A message or question number, like `57` or `#57`.
+fn message_id(id: &str) -> Result<u64, String> {
+    id.trim_start_matches('#')
+        .parse()
+        .map_err(|_| format!("bad message id: {id}"))
 }
 
 /// How long a command waits for the app's answer, unless it asks to wait longer.
