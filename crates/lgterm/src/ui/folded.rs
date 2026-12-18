@@ -1,6 +1,6 @@
 //! Folded splits: a split folded beside others in a column shrinks to its tab bar, and one
 //! folded beside others in a row to a narrow strip of its tabs' marks. Picking a tab opens
-//! its split again.
+//! its split again. Tabs drag in and out of them.
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -12,7 +12,7 @@ use gpui::{
 use super::Workspace;
 use super::menu::For;
 use super::sidebar::agent_icon;
-use super::tab_drag::TAB_STRIP;
+use super::tab_drag::{self, DragsTab, TAB_STRIP};
 use super::tip;
 use crate::model::{Axis, Split, Spot, Tab};
 use crate::theme;
@@ -31,6 +31,7 @@ impl Workspace {
     ) -> (Pixels, AnyElement) {
         let (icon, turn) = icon((axis, end), true);
         let ids: Vec<_> = splits.iter().map(|s| s.id).collect();
+        let folds = ids.clone();
         let key = ids.first().map_or(0, |s| s.0);
         let row = axis == Axis::Row;
         let open = div()
@@ -99,6 +100,7 @@ impl Workspace {
         } else {
             theme::ui(TAB_STRIP) + px(2.)
         };
+        let card = tab_drag::track_fold(card, folds, row, cx);
         (len, card.into_any_element())
     }
 
@@ -158,8 +160,8 @@ impl Workspace {
             Tab::Term(t) => t.0,
             Tab::Messages => 0,
         };
-        div()
-            .id(("folded-tab", key))
+        tab_drag::track_pill(div().id(("folded-tab", key)), tab, cx)
+            .drags_tabs(vec![tab], self.drag_label(&[tab]))
             .flex_none()
             .flex()
             .items_center()

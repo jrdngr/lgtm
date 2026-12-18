@@ -142,6 +142,17 @@ impl Model {
         self.focus_tab(tab);
     }
 
+    /// Moves a tab into folded split `to`'s tabs before the one at `at`, keeping `to` folded
+    /// and focus where it was.
+    pub fn move_tab_folded(&mut self, tab: Tab, to: SplitId, at: usize) {
+        let before = self.split().map(|s| s.id).filter(|&s| s != to);
+        self.move_tab_to(tab, to, at);
+        self.fold(to);
+        if let Some(before) = before {
+            self.focus_split(before);
+        }
+    }
+
     /// Moves a tab into a new split along `side` of the largest part of its space that split
     /// `beside` borders on that side, and focuses it.
     pub fn move_tab_to_edge(&mut self, tab: Tab, beside: SplitId, side: Side) {

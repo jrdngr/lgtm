@@ -666,3 +666,28 @@ fn opening_folded_splits_shows_them_and_focuses_the_first() {
     assert!(!is_collapsed(&m, b) && !is_collapsed(&m, c));
     assert_eq!(m.term(), Some(b));
 }
+
+#[test]
+fn a_tab_dropped_on_a_folded_split_joins_it_folded_and_focus_stays() {
+    let (mut m, a) = Model::new();
+    let b = m.split_split(Axis::Row);
+    let c = m.split_split(Axis::Row);
+    m.fold(split_of(&m, c));
+    m.focus_term(a);
+    m.move_tab_folded(b.into(), split_of(&m, c), 0);
+    assert_eq!(split_of(&m, b), split_of(&m, c));
+    assert!(is_collapsed(&m, b));
+    assert_eq!(m.term(), Some(a));
+    let folded = m.space_of(c.into()).unwrap().collapsed();
+    assert_eq!(folded[0].tabs, vec![b.into(), c.into()]);
+}
+
+#[test]
+fn the_last_shown_tab_dropped_on_a_folded_split_opens_it() {
+    let (mut m, a) = Model::new();
+    let b = m.split_split(Axis::Row);
+    m.fold(split_of(&m, b));
+    m.move_tab_folded(a.into(), split_of(&m, b), usize::MAX);
+    assert!(!is_collapsed(&m, a));
+    assert_eq!(m.term(), Some(a));
+}

@@ -1,6 +1,6 @@
 //! Dragging tabs onto any split in the window: between its tabs, beside it in a new split, or
-//! along the side of a larger part of its space. A pill drags its tab, or every picked tab when
-//! it's picked; a split's tab strip drags all its tabs.
+//! along the side of a larger part of its space, or among a folded split's tabs. A pill drags
+//! its tab, or every picked tab when it's picked; a split's tab strip drags all its tabs.
 
 use std::collections::HashMap;
 
@@ -50,6 +50,16 @@ enum Target {
     Split(SplitId, Side),
     /// In a new split along the side of the largest part of the space that split borders.
     Edge(SplitId, Side),
+    /// Into a folded split's tabs, before the one at the index, leaving it folded.
+    Folded(SplitId, usize),
+}
+
+/// Splits folded together as one bar or strip.
+struct Fold {
+    splits: Vec<SplitId>,
+    bounds: Bounds<Pixels>,
+    /// A strip, with its tabs top to bottom, rather than a bar.
+    strip: bool,
 }
 
 /// Where things are while a tab is dragged, and where it would land.
@@ -58,6 +68,7 @@ pub(super) struct TabDrop {
     target: Option<Target>,
     cards: HashMap<SplitId, Bounds<Pixels>>,
     pills: HashMap<Tab, Bounds<Pixels>>,
+    folds: HashMap<SplitId, Fold>,
 }
 
 pub(super) trait DragsTab {
@@ -98,11 +109,30 @@ pub(super) fn track_card<E: InteractiveElement>(
     }))
 }
 
+/// Records a folded bar or strip of `splits` while a tab is dragged.
+pub(super) fn track_fold<E: InteractiveElement>(
+    el: E,
+    splits: Vec<SplitId>,
+    strip: bool,
+    cx: &mut Context<Workspace>,
+) -> E {
+    el.on_drag_move(cx.listener(move |w, ev: &DragMoveEvent<TabDrag>, _, _| {
+        let fold = Fold {
+            splits: splits.clone(),
+            bounds: ev.bounds,
+            strip,
+        };
+        w.tab_drop.folds.insert(splits[0], fold);
+    }))
+}
+
 impl Workspace {
     /// Works out where the dragged tab would land under the pointer.
     pub(super) fn tab_drag_move(&mut self, ev: &DragMoveEvent<TabDrag>, cx: &mut Context<Self>) {
         let tabs = ev.drag(cx).tabs.clone();
-        let Some(&tab) = tabs.first() else { return };
+        if tabs.is_empty() {
+            return;
+        }
         let p = ev.event.position;
         let shown: Vec<SplitId> = self
             .model
@@ -113,12 +143,72 @@ impl Workspace {
                 Cell::Slot(_) => None,
             })
             .collect();
+        let target = match self.fold_target(&tabs, p) {
+            Some(target) => Some(target),
+            None => self.split_target(&tabs, shown, p),
+        };
+        if self.tab_drop.target != target {
+            self.tab_drop.target = target;
+            cx.notify();
+        }
+    }
+
+    /// Where dragged `tabs` would land among the tabs of a folded bar or strip under `p`.
+    fn fold_target(&self, tabs: &[Tab], p: gpui::Point<Pixels>) -> Option<Target> {
+        let fold = self
+            .tab_drop
+            .folds
+            .values()
+            .find(|f| f.bounds.contains(&p) && f.splits.iter().all(|&s| self.is_folded(s)))?;
+        let before = |b: &Bounds<Pixels>| {
+            if fold.strip {
+                b.center().y < p.y
+            } else {
+                b.center().x < p.x
+            }
+        };
+        // Past a split's last tab but before the next split's first is the next split's start.
+        let (split, at) = fold
+            .splits
+            .iter()
+            .map(|&s| {
+                let n = self.pills_of(s).iter().filter(|(_, b)| before(b)).count();
+                (s, n, n < self.split_tabs(s).len())
+            })
+            .find(|&(.., inside)| inside)
+            .map(|(s, n, _)| (s, n))
+            .or_else(|| {
+                let &last = fold.splits.last()?;
+                Some((last, self.split_tabs(last).len()))
+            })?;
+        let from = self.model.locate(tabs[0])?;
+        let same = tabs.len() == 1 && from.split == split && (at == from.tab || at == from.tab + 1);
+        (!same).then_some(Target::Folded(split, at))
+    }
+
+    /// Whether `split` is folded.
+    fn is_folded(&self, split: SplitId) -> bool {
+        self.model
+            .spaces
+            .iter()
+            .find_map(|s| s.splits.find(split))
+            .is_some_and(|s| s.collapsed)
+    }
+
+    /// Where dragged `tabs` would land on an open split under `p`.
+    fn split_target(
+        &self,
+        tabs: &[Tab],
+        shown: Vec<SplitId>,
+        p: gpui::Point<Pixels>,
+    ) -> Option<Target> {
+        let tab = tabs[0];
         let over = self
             .tab_drop
             .cards
             .iter()
             .find(|(s, b)| shown.contains(s) && b.contains(&p));
-        let target = over.and_then(|(&split, b)| {
+        over.and_then(|(&split, b)| {
             let in_strip = (p.y - b.origin.y).as_f32() < TAB_STRIP * theme::scale();
             if !in_strip
                 && let Some(side) = edge(b, p)
@@ -141,11 +231,7 @@ impl Workspace {
             let side = nearest_side(b, p)?;
             let whole = self.split_tabs(split).iter().all(|t| tabs.contains(t));
             (!whole).then_some(Target::Split(split, side))
-        });
-        if self.tab_drop.target != target {
-            self.tab_drop.target = target;
-            cx.notify();
-        }
+        })
     }
 
     /// Picks a tab to drag with the others picked, or unpicks it.
@@ -232,7 +318,8 @@ impl Workspace {
             return;
         };
         match target {
-            Target::Tabs(split, at) => {
+            Target::Tabs(split, at) | Target::Folded(split, at) => {
+                let folded = matches!(target, Target::Folded(..));
                 let anchor = self
                     .split_tabs(split)
                     .into_iter()
@@ -242,9 +329,15 @@ impl Workspace {
                     let at = anchor
                         .and_then(|a| self.split_tabs(split).iter().position(|t| *t == a))
                         .unwrap_or(usize::MAX);
-                    self.model.move_tab_to(tab, split, at);
+                    if folded {
+                        self.model.move_tab_folded(tab, split, at);
+                    } else {
+                        self.model.move_tab_to(tab, split, at);
+                    }
                 }
-                self.model.focus_tab(first);
+                if !folded {
+                    self.model.focus_tab(first);
+                }
                 return;
             }
             Target::Split(split, side) => self.model.move_tab(first, split, Some(side)),
@@ -268,7 +361,15 @@ impl Workspace {
             return None;
         }
         let b = match self.tab_drop.target? {
-            Target::Tabs(split, at) => return self.render_tab_slot(split, at),
+            Target::Tabs(split, at) => return self.render_tab_slot(split, at, false),
+            Target::Folded(split, at) => {
+                let strip = self
+                    .tab_drop
+                    .folds
+                    .values()
+                    .any(|f| f.strip && f.splits.contains(&split));
+                return self.render_tab_slot(split, at, strip);
+            }
             Target::Split(split, side) => half(*self.tab_drop.cards.get(&split)?, side),
             Target::Edge(split, side) => half(self.edge_bounds(split, side)?, side),
         };
@@ -287,26 +388,30 @@ impl Workspace {
         )
     }
 
-    /// A bar where the dragged tab would go among a split's tabs.
-    fn render_tab_slot(&self, split: SplitId, at: usize) -> Option<AnyElement> {
+    /// A line where the dragged tab would go among a split's tabs: upright between pills in a
+    /// row, across them in a `strip`.
+    fn render_tab_slot(&self, split: SplitId, at: usize, strip: bool) -> Option<AnyElement> {
         let pills = self.pills_of(split);
-        let (x, b) = match pills.get(at) {
-            Some((_, b)) => (b.origin.x - px(2.5), *b),
-            None => {
-                let (_, b) = pills.last()?;
-                (b.origin.x + b.size.width + px(0.5), *b)
-            }
+        let (b, after) = match pills.get(at) {
+            Some((_, b)) => (*b, false),
+            None => (pills.last()?.1, true),
         };
-        Some(
-            div()
-                .absolute()
-                .left(x)
-                .top(b.origin.y)
-                .w(px(2.))
-                .h(b.size.height)
-                .rounded(px(1.))
-                .bg(rgb(theme::FOCUS))
-                .into_any_element(),
-        )
+        let line = div().absolute().rounded(px(1.)).bg(rgb(theme::FOCUS));
+        let line = if strip {
+            let y = if after {
+                b.origin.y + b.size.height + px(0.5)
+            } else {
+                b.origin.y - px(2.5)
+            };
+            line.left(b.origin.x).top(y).w(b.size.width).h(px(2.))
+        } else {
+            let x = if after {
+                b.origin.x + b.size.width + px(0.5)
+            } else {
+                b.origin.x - px(2.5)
+            };
+            line.left(x).top(b.origin.y).w(px(2.)).h(b.size.height)
+        };
+        Some(line.into_any_element())
     }
 }
