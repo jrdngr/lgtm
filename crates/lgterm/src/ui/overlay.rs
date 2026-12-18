@@ -48,7 +48,7 @@ impl Workspace {
         cx: &mut Context<Self>,
         make: impl FnOnce(FocusHandle, Subscription) -> Overlay,
     ) {
-        self.finish_rename(true);
+        self.finish_rename(true, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let blur = cx.on_focus_out(&focus, window, |w, _, window, cx| {

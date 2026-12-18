@@ -1,15 +1,14 @@
 //! Renaming a layout, group or space in place in the sidebar, or a tab in its tab bar.
 
 use gpui::{
-    AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    SharedString, Styled, Subscription, Window, div, px, rgb,
+    AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Styled, Subscription, Window, div,
 };
 
 use super::Workspace;
 use super::overlay::Overlay;
-use crate::field::{self, Key};
+use crate::input::{InputEvent, TextInput};
 use crate::model::{GroupId, LayoutId, SpaceId, TermId};
-use crate::theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -21,10 +20,10 @@ pub enum Target {
 
 pub struct Rename {
     pub target: Target,
-    pub text: String,
-    pub focus: FocusHandle,
+    input: Entity<TextInput>,
     /// Saves the name when the keyboard goes elsewhere, like on a click off the field.
     _blur: Subscription,
+    _submit: Subscription,
 }
 
 impl Workspace {
@@ -35,27 +34,38 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.finish_rename(true);
-        let focus = cx.focus_handle();
+        self.finish_rename(true, cx);
+        let fit = matches!(target, Target::Term(_));
+        let input = cx.new(|cx| {
+            let input = TextInput::new(text, cx);
+            if fit { input.fit() } else { input }
+        });
+        let focus = input.focus_handle(cx);
         window.focus(&focus, cx);
         let blur = cx.on_focus_out(&focus, window, |w, _, window, cx| {
             if window.is_window_active() {
-                w.finish_rename(true);
+                w.finish_rename(true, cx);
                 cx.notify();
+            }
+        });
+        let submit = cx.subscribe_in(&input, window, |w, _, ev, window, cx| {
+            if let InputEvent::Submit = ev {
+                w.finish_rename(true, cx);
+                w.focus_current(window, cx);
             }
         });
         self.overlay = Some(Overlay::Rename(Rename {
             target,
-            text,
-            focus,
+            input,
             _blur: blur,
+            _submit: submit,
         }));
         cx.notify();
     }
 
     /// Saves the name being typed. An empty space or tab name goes back to the one it follows;
     /// an empty layout or group name keeps the old one.
-    pub(super) fn finish_rename(&mut self, save: bool) {
+    pub(super) fn finish_rename(&mut self, save: bool, cx: &mut Context<Self>) {
         if !matches!(self.overlay, Some(Overlay::Rename(_))) {
             return;
         }
@@ -65,7 +75,7 @@ impl Workspace {
         if !save {
             return;
         }
-        let name = Some(r.text.trim().to_owned()).filter(|t| !t.is_empty());
+        let name = Some(r.input.read(cx).text().trim().to_owned()).filter(|t| !t.is_empty());
         match r.target {
             Target::Layout(id) => {
                 if let Some(l) = self.model.find_layout_mut(id)
@@ -105,14 +115,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match self.renaming().filter(|r| r.target == Target::Term(term)) {
-            Some(r) => div()
-                .flex()
-                .items_center()
-                .track_focus(&r.focus)
-                .on_key_down(cx.listener(Self::rename_key))
-                .child(SharedString::from(r.text.clone()))
-                .child(div().w(px(1.5)).h(theme::ui(15.)).bg(rgb(theme::FOCUS)))
-                .into_any_element(),
+            Some(r) => r.field(cx).into_any_element(),
             None => label.into_any_element(),
         }
     }
@@ -124,25 +127,24 @@ impl Workspace {
         }
     }
 
-    pub(super) fn rename_key(
-        &mut self,
-        ev: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(Overlay::Rename(r)) = &mut self.overlay else {
-            return;
-        };
-        match field::key(&mut r.text, &ev.keystroke) {
-            Key::Other => return,
-            Key::Enter | Key::Escape => {
-                let save = ev.keystroke.key == "enter";
-                self.finish_rename(save);
-                self.focus_current(window, cx);
-            }
-            _ => {}
+    /// Escape drops the new name.
+    fn rename_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if ev.keystroke.key == "escape" {
+            self.finish_rename(false, cx);
+            self.focus_current(window, cx);
+            cx.stop_propagation();
         }
-        cx.stop_propagation();
-        cx.notify();
+    }
+}
+
+impl Rename {
+    /// The text box holding the name being typed.
+    pub(super) fn field(&self, cx: &mut Context<Workspace>) -> gpui::Div {
+        div()
+            .h_full()
+            .flex()
+            .items_center()
+            .on_key_down(cx.listener(Workspace::rename_key))
+            .child(self.input.clone())
     }
 }

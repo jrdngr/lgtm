@@ -267,7 +267,7 @@ impl Workspace {
     }
 
     fn focus_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finish_rename(true);
+        self.finish_rename(true, cx);
         let now = self.model.term();
         if now != self.focused {
             // Terminal views draw again only when told, and both show focus in their cursor.

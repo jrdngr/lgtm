@@ -408,6 +408,7 @@ impl Workspace {
                 };
                 tab_drag::track_pill(div().id(("tab", key)), tab, cx)
                     .drags_tabs(dragged(tab), self.drag_label(&dragged(tab)))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(7.))
@@ -478,6 +479,7 @@ impl Workspace {
             .collect::<Vec<_>>();
         let plus = div()
             .id(("new-tab", split_id.0))
+            .flex_none()
             .w(px(26.))
             .h(theme::ui(26.))
             .flex()
@@ -533,12 +535,14 @@ impl Workspace {
                     )
                     .child(
                         div()
+                            .id(("tabs", split_id.0))
                             .flex_1()
                             .min_w_0()
+                            .h_full()
                             .flex()
                             .items_center()
                             .gap(px(3.))
-                            .overflow_hidden()
+                            .overflow_x_scroll()
                             .children(tabs)
                             .child(plus),
                     )

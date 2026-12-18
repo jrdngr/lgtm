@@ -13,6 +13,7 @@ use super::Workspace;
 use super::menu::For;
 use super::sidebar::agent_icon;
 use super::tab_drag::TAB_STRIP;
+use super::tip;
 use crate::model::{Axis, Split, Spot, Tab};
 use crate::theme;
 
@@ -139,6 +140,7 @@ impl Workspace {
             .size(theme::ui(24.))
             .justify_center()
             .when(active, |d| d.bg(rgb(theme::TAB_ACTIVE)))
+            .tooltip(tip::tip(self.term_label(tab)))
             .child(icon)
             .children(tab.term().and_then(|t| self.agents.shown(t)).map(|s| {
                 div()

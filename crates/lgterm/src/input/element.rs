@@ -39,7 +39,19 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let mut style = Style::default();
-        style.size.width = relative(1.).into();
+        let input = self.input.read(cx);
+        style.size.width = if input.fit {
+            let text = window.text_style();
+            let font_size = text.font_size.to_pixels(window.rem_size());
+            let run = text.to_run(input.text.len());
+            let line =
+                window
+                    .text_system()
+                    .shape_line(input.text.clone().into(), font_size, &[run], None);
+            (line.width + px(2.)).into()
+        } else {
+            relative(1.).into()
+        };
         style.size.height = window.line_height().into();
         (window.request_layout(style, [], cx), ())
     }

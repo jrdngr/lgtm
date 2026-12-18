@@ -1,4 +1,4 @@
-//! The name shown after hovering a badge in the badges-only sidebar.
+//! The name shown after hovering a badge in the badges-only sidebar or a folded strip's tab.
 
 use gpui::{
     AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, SharedString, Styled,

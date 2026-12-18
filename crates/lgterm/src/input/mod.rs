@@ -11,7 +11,7 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, MouseButton,
     MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, Render, ShapedLine, Styled,
-    Window, actions, div, px,
+    Window, actions, div, prelude::FluentBuilder, px,
 };
 
 use element::TextElement;
@@ -97,6 +97,8 @@ pub struct TextInput {
     /// How far the text is scrolled left to keep the cursor in view.
     scroll: Pixels,
     dragging: bool,
+    /// As wide as its text, instead of filling its parent.
+    fit: bool,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -121,7 +123,14 @@ impl TextInput {
             bounds: None,
             scroll: px(0.),
             dragging: false,
+            fit: false,
         }
+    }
+
+    /// Makes the box as wide as its text.
+    pub fn fit(mut self) -> Self {
+        self.fit = true;
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -236,7 +245,7 @@ impl Render for TextInput {
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .size_full()
+            .map(|d| if self.fit { d.h_full() } else { d.size_full() })
             .flex()
             .items_center()
             .cursor(CursorStyle::IBeam)
