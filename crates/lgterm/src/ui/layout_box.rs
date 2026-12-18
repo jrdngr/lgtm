@@ -13,7 +13,7 @@ use gpui::{
 
 use super::menu::For;
 use super::rename::Target;
-use super::{Held, Workspace, badge};
+use super::{Held, Workspace, badge, tip};
 use crate::model::{Layout, LayoutId, Rect};
 use crate::theme;
 
@@ -149,6 +149,7 @@ impl Workspace {
             .when(!icons, |d| {
                 d.child(self.row_label(Target::Layout(id), label.clone(), cx))
             })
+            .when(icons, |d| d.tooltip(tip::tip(label.clone())))
             .map(|d| match (chip, icons) {
                 (Some(c), true) => d.child(c.absolute().top(px(-3.)).right(px(-5.))),
                 (Some(c), false) => d.child(c),

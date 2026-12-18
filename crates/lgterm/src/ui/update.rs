@@ -5,11 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use gpui::{
-    AnyElement, App, Context, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb, svg,
-};
+use gpui::{AnyElement, App, Context, IntoElement, prelude::*};
 
-use super::Workspace;
+use super::{Workspace, header};
 use crate::theme;
 
 const EVERY: Duration = Duration::from_secs(60);
@@ -99,37 +97,12 @@ impl Workspace {
         cx.quit();
     }
 
-    /// Beside the sidebar toggle, once a new copy is on disk.
-    pub(super) fn render_update(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The restart button, once a new copy is on disk.
+    pub(super) fn update_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.update.ready {
             return None;
         }
-        let toggle = self.toggle_left();
-        // Beside the traffic lights there's only room to the toggle's right.
-        let left = if toggle < 100. {
-            toggle + 26.
-        } else {
-            toggle - 26.
-        };
-        let el = div()
-            .id("update")
-            .absolute()
-            .top(px(12.))
-            .left(px(left))
-            .size(px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(5.))
-            .occlude()
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::ROW_HOVER)))
-            .child(
-                svg()
-                    .path("ui/update.svg")
-                    .size(px(16.))
-                    .text_color(rgb(theme::DONE)),
-            )
+        let el = header::button("update", "ui/update.svg", theme::DONE)
             .on_click(cx.listener(|w, _, window, cx| w.confirm_restart(window, cx)));
         Some(el.into_any_element())
     }

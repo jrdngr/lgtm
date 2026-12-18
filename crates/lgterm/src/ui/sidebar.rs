@@ -10,12 +10,11 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px, rgb, svg,
 };
 
-use super::actions::ToggleSidebar;
 use super::branch::Nothing;
 use super::menu::For;
 use super::rename::Target;
 use super::space_drag::{self, DragsSpace};
-use super::{MovesWindow, Workspace, badge};
+use super::{MovesWindow, Workspace, badge, tip};
 use crate::agents::Kind;
 use crate::ipc::Place;
 use crate::model::{Space, SpaceId, TermId};
@@ -90,6 +89,7 @@ impl Workspace {
                     .flex_none()
                     .moves_window(),
             )
+            .when(icons, |d| d.child(self.header_row(cx)))
             .child(
                 div()
                     .flex()
@@ -168,6 +168,7 @@ impl Workspace {
                 self.space_number(id)
                     .map(|n| badge::chip(n).absolute().top(px(-3.)).right(px(-5.))),
             )
+            .tooltip(tip::tip(label.clone()))
             .space_row(id, label, cx);
         space_drag::track_row(el, id, cx).into_any_element()
     }
@@ -386,51 +387,6 @@ impl SpaceRow for Stateful<gpui::Div> {
     }
 }
 
-impl Workspace {
-    /// The button that shows or hides the sidebar: at the sidebar header's right edge, over
-    /// the new space button, or just right of the traffic lights when the sidebar is hidden or
-    /// shows only badges.
-    pub(super) fn toggle_left(&self) -> f32 {
-        if self.sidebar && !self.sidebar_icons() {
-            self.sidebar_width - 37.
-        } else {
-            78.
-        }
-    }
-
-    pub(super) fn render_sidebar_toggle(&self) -> AnyElement {
-        let left = self.toggle_left();
-        let icon = if self.sidebar {
-            "ui/sidebar-open.svg"
-        } else {
-            "ui/sidebar-closed.svg"
-        };
-        div()
-            .id("sidebar-toggle")
-            .absolute()
-            .top(px(12.))
-            .left(px(left))
-            .size(px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(5.))
-            .occlude()
-            .cursor_pointer()
-            .group("sidebar-toggle")
-            .hover(|s| s.bg(rgb(theme::ROW_HOVER)))
-            .child(
-                svg()
-                    .path(icon)
-                    .size(px(16.))
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .group_hover("sidebar-toggle", |s| s.text_color(rgb(theme::TEXT))),
-            )
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSidebar), cx))
-            .into_any_element()
-    }
-}
-
 /// The agent's mark, in its own color.
 pub(super) fn agent_icon(kind: Kind) -> AnyElement {
     let (path, color) = match kind {
@@ -454,7 +410,7 @@ mod tests {
     #[test]
     fn drags_snap_to_badges_or_clamp() {
         assert_eq!(snap(20.), SIDEBAR_ICONS);
-        assert_eq!(snap(120.), SIDEBAR_ICONS);
+        assert_eq!(snap(110.), SIDEBAR_ICONS);
         assert_eq!(snap(140.), SIDEBAR_MIN);
         assert_eq!(snap(300.), 300.);
         assert_eq!(snap(900.), SIDEBAR_MAX);
