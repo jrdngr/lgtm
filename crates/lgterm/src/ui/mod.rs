@@ -25,6 +25,7 @@ mod panes;
 mod rename;
 mod restore;
 mod screens;
+mod scrollbar;
 mod select;
 mod settings_commands;
 mod settings_view;

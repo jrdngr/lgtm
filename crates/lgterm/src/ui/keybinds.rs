@@ -2,13 +2,14 @@
 
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    MouseMoveEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 
 use super::Workspace;
 use super::actions::{COMMANDS, display};
 use super::overlay::{Overlay, backdrop};
 use super::palette::chip;
+use super::scrollbar::Scrollbar;
 use crate::theme;
 
 /// Each section's commands, by palette name.
@@ -76,6 +77,26 @@ const EXTRAS: &[(&str, &str, &[&[&str]])] = &[
 /// A shortcut row: its name and each of its keys, as keycaps.
 type Row = (&'static str, Vec<Vec<String>>);
 
+/// Dialog widths, and the window width from which the dialog shows two columns.
+const ONE_COLUMN: f32 = 520.;
+const TWO_COLUMNS: f32 = 980.;
+const TWO_COLUMNS_FROM: f32 = 1100.;
+
+/// Splits the sections, in order, where the two columns come out closest in height.
+fn halves(sections: Vec<(&'static str, Vec<Row>)>) -> [Vec<(&'static str, Vec<Row>)>; 2] {
+    let weights: Vec<usize> = sections.iter().map(|(_, rows)| rows.len() + 2).collect();
+    let total: usize = weights.iter().sum();
+    let at = (0..=weights.len())
+        .min_by_key(|&k| {
+            let left: usize = weights[..k].iter().sum();
+            left.max(total - left)
+        })
+        .unwrap_or(0);
+    let mut left = sections;
+    let right = left.split_off(at);
+    [left, right]
+}
+
 /// Every section and its rows, in order.
 fn sections() -> Vec<(&'static str, Vec<Row>)> {
     let mut out: Vec<(&'static str, Vec<Row>)> = SECTIONS
@@ -112,6 +133,7 @@ impl Workspace {
             self.show_overlay(window, cx, |focus, _blur| Overlay::Keybinds {
                 focus,
                 _blur,
+                bar: Scrollbar::default(),
             });
         }
     }
@@ -128,7 +150,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let Some(Overlay::Keybinds { focus, .. }) = &self.overlay else {
+        let Some(Overlay::Keybinds { focus, bar, .. }) = &self.overlay else {
             return None;
         };
         let section = |title: &'static str| {
@@ -158,13 +180,26 @@ impl Workspace {
                     ),
                 )
         };
-        let body = sections().into_iter().flat_map(|(title, rows)| {
-            std::iter::once(section(title)).chain(rows.into_iter().map(row))
-        });
-        let list_h = (window.viewport_size().height - px(220.)).max(px(120.));
+        let column = |sections: Vec<(&'static str, Vec<Row>)>| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .children(sections.into_iter().flat_map(|(title, rows)| {
+                    std::iter::once(section(title)).chain(rows.into_iter().map(row))
+                }))
+        };
+        let viewport = window.viewport_size();
+        let two = viewport.width >= px(TWO_COLUMNS_FROM);
+        let body = div().flex().gap(px(36.)).px(px(24.));
+        let body = if two {
+            body.children(halves(sections()).map(column))
+        } else {
+            body.child(column(sections()))
+        };
+        let list_h = (viewport.height - px(220.)).max(px(120.));
         let dialog = div()
             .id("keybinds")
-            .w(px(520.))
+            .w(px(if two { TWO_COLUMNS } else { ONE_COLUMN }))
             .bg(rgb(theme::DIALOG))
             .border_1()
             .border_color(rgb(theme::CARD_BORDER))
@@ -173,6 +208,20 @@ impl Workspace {
             .pb(px(18.))
             .track_focus(focus)
             .on_key_down(cx.listener(Self::keybinds_key))
+            .on_mouse_move({
+                let bar = bar.clone();
+                move |ev: &MouseMoveEvent, window, _| {
+                    if ev.pressed_button != Some(MouseButton::Left) {
+                        bar.end_drag();
+                    } else if bar.drag_to(ev.position.y) {
+                        window.refresh();
+                    }
+                }
+            })
+            .on_mouse_up(MouseButton::Left, {
+                let bar = bar.clone();
+                move |_, _, _| bar.end_drag()
+            })
             .on_mouse_down(MouseButton::Left, {
                 let focus = focus.clone();
                 move |_, window, cx| {
@@ -205,10 +254,16 @@ impl Workspace {
             )
             .child(
                 div()
-                    .id("keybinds-list")
-                    .max_h(list_h)
-                    .overflow_y_scroll()
-                    .child(div().px(px(24.)).children(body)),
+                    .relative()
+                    .child(
+                        div()
+                            .id("keybinds-list")
+                            .max_h(list_h)
+                            .overflow_y_scroll()
+                            .track_scroll(&bar.handle)
+                            .child(body),
+                    )
+                    .child(bar.track()),
             );
         Some(backdrop("keybinds-overlay", dialog.into_any_element(), cx))
     }
@@ -216,7 +271,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{EXTRAS, SECTIONS, sections};
+    use super::{EXTRAS, SECTIONS, halves, sections};
     use crate::ui::actions::COMMANDS;
 
     #[test]
@@ -257,5 +312,19 @@ mod tests {
             s[5].1.len(),
             EXTRAS.iter().filter(|e| e.0 == "TERMINAL").count()
         );
+    }
+
+    #[test]
+    fn halves_keep_section_order_and_balance_rows() {
+        let [left, right] = halves(sections());
+        let titles: Vec<_> = left.iter().chain(&right).map(|(t, _)| *t).collect();
+        assert_eq!(
+            titles,
+            ["TABS", "SPLITS", "SPACES", "LAYOUTS", "WINDOW", "TERMINAL"]
+        );
+        let height =
+            |c: &[(&str, Vec<super::Row>)]| -> usize { c.iter().map(|(_, r)| r.len() + 2).sum() };
+        assert_eq!(left.last().unwrap().0, "SPACES");
+        assert_eq!((height(&left), height(&right)), (30, 22));
     }
 }

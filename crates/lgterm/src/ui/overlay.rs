@@ -11,6 +11,7 @@ use super::confirm::Confirm;
 use super::menu::Menu;
 use super::palette::Palette;
 use super::rename::Rename;
+use super::scrollbar::Scrollbar;
 use super::settings_commands::CommandBox;
 
 pub enum Overlay {
@@ -24,6 +25,7 @@ pub enum Overlay {
     Keybinds {
         focus: FocusHandle,
         _blur: Subscription,
+        bar: Scrollbar,
     },
     Confirm(Confirm),
     /// Leaves the keyboard where it is.
