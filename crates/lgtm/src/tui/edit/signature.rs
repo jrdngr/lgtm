@@ -88,7 +88,7 @@ impl Editor {
     }
 
     /// Takes the keys signature help answers: `A-n` and `A-p` go through the signatures and
-    /// `C-c` closes it. Returns whether the key was its.
+    /// `A-c` closes it. Returns whether the key was its.
     pub(super) fn signature_key(&mut self, key: &KeyEvent) -> bool {
         let Some(s) = self.signature.as_mut() else {
             return false;
@@ -96,9 +96,7 @@ impl Editor {
         let n = s.found.list.len();
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.close_signature()
-            }
+            KeyCode::Char('c') if alt => self.close_signature(),
             KeyCode::Char('n') if alt && n > 1 => s.shown = (s.shown + 1) % n,
             KeyCode::Char('p') if alt && n > 1 => s.shown = (s.shown + n - 1) % n,
             _ => return false,
@@ -290,7 +288,7 @@ mod tests {
         assert_eq!(shown(&e), None);
 
         e.signatures(found(1, None));
-        press(&mut e, "<C-c>");
+        press(&mut e, "<A-c>");
         assert_eq!((shown(&e), e.keys.mode), (None, Mode::Insert));
         e.signatures(found(1, None));
         press(&mut e, "<esc>");

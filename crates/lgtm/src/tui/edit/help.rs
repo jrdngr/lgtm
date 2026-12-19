@@ -117,6 +117,7 @@ const CODE: &[(&str, &str)] = &[
     ("] D  [ D", "last, first problem"),
     ("C-x", "complete, in insert mode"),
     ("A-n  A-p", "next, previous signature"),
+    ("A-c", "close signature"),
 ];
 
 const NOTES: &[(&str, &str)] = &[
@@ -218,7 +219,7 @@ mod tests {
             let n = shown.iter().filter(|s| *s == b.keys).count();
             assert_eq!(n, 1, "{} shows {n} times", b.keys);
         }
-        let outside_table = ["C-x", "A-n", "A-p"];
+        let outside_table = ["C-x", "A-n", "A-p", "A-c"];
         for s in shown
             .iter()
             .filter(|s| !outside_table.contains(&s.as_str()))
