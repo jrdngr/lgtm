@@ -9,6 +9,7 @@ use ratatui::style::Style;
 
 use super::Editor;
 use super::popup::{HOVER_ROWS, HOVER_WIDTH, draw_lines, fit, frame, on_panel};
+use crate::edit::buffer::Buffer;
 use crate::edit::keys::Mode;
 use crate::tui::paint::Canvas;
 use crate::tui::theme::{self, HAIR, MUTED, PANEL, SEL};
@@ -126,6 +127,12 @@ impl Editor {
             Some(a) if s.at <= head && a.1 == cursor.1 => a,
             _ => cursor,
         };
+        // Over the row the call or literal opens on, so it never covers the arguments or
+        // fields above the cursor; the view's top when that row is scrolled off.
+        let top = match self.current().and_then(|b| opener(b, head)) {
+            Some(o) => self.cell_of(o).map_or(body.y, |a| a.1.min(cy)),
+            None => cy,
+        };
         let most = HOVER_WIDTH.min(body.width);
         if most < 12 {
             return;
@@ -147,7 +154,7 @@ impl Editor {
         });
         let want = (label.len() + docs_rows) as u16 + 2;
         // Over the cursor when it fits or there's more room there, cut to the room.
-        let above = cy.saturating_sub(body.y);
+        let above = top.saturating_sub(body.y);
         let below = body.bottom().saturating_sub(cy + 1);
         let up = above >= want || above >= below;
         let h = want.min(if up { above } else { below });
@@ -162,7 +169,7 @@ impl Editor {
             label.len() as u16 + 2
         };
         let x = cx.min(body.right().saturating_sub(w)).max(body.x);
-        let y = if up { cy - h } else { cy + 1 };
+        let y = if up { top - h } else { cy + 1 };
         let r = Rect::new(x, y, w, h);
         if menu.is_some_and(|m| m.intersects(r)) {
             return;
@@ -190,6 +197,25 @@ impl Editor {
             c.put(x + w - 2 - cw, y + 1, &count, theme::fg(MUTED).bg(PANEL));
         }
     }
+}
+
+/// How far back `opener` looks for the bracket the cursor is in.
+const OPENER_REACH: usize = 20_000;
+
+/// The unclosed `(`, `[` or `{` nearest before `head`.
+fn opener(b: &Buffer, head: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = head;
+    for _ in 0..OPENER_REACH {
+        i = i.checked_sub(1)?;
+        match b.char(i)? {
+            ')' | ']' | '}' => depth += 1,
+            '(' | '[' | '{' if depth == 0 => return Some(i),
+            '(' | '[' | '{' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// A signature's label colored like code in the file `name`, its active parameter on the
@@ -294,6 +320,29 @@ mod tests {
         e.draw(&mut Canvas::new(&mut screen, area), area);
         let row: String = (0..area.width).map(|x| screen[(x, 4)].symbol()).collect();
         assert!(row.trim_end().ends_with("f("), "{row:?}");
+    }
+
+    #[test]
+    fn it_shows_over_the_row_the_literal_opens_on_leaving_the_fields_in_view() {
+        use ratatui::buffer::Buffer as Screen;
+        let dir = tempfile::tempdir().unwrap();
+        let text = "\n\n\n\nS {\n    a: 1,\n    b: 2,\n    c\n}\n";
+        std::fs::write(dir.path().join("a.txt"), text).unwrap();
+        let mut e = Editor::new(dir.path());
+        e.open("a.txt", 1).unwrap();
+        e.files = false;
+        for key in crate::edit::spec::keys("7jA") {
+            e.key(key);
+        }
+        e.signatures(found(1, None));
+        let area = Rect::new(0, 0, 40, 12);
+        let mut screen = Screen::empty(area);
+        e.draw(&mut Canvas::new(&mut screen, area), area);
+        let row = |y: u16| -> String { (0..area.width).map(|x| screen[(x, y)].symbol()).collect() };
+        for (y, want) in [(3, "S {"), (4, "a: 1,"), (5, "b: 2,"), (6, "c")] {
+            assert!(row(y).trim_end().ends_with(want), "{y}: {:?}", row(y));
+        }
+        assert!(row(1).contains("fn f0()"), "{:?}", row(1));
     }
 
     #[test]
