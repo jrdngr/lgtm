@@ -666,24 +666,10 @@ impl App {
             }
             return false;
         }
-        let over_text = self.screen == Screen::Editor && !self.drawer.is_open();
-        let takes_ctrl_c = match self.notes.as_ref().filter(|_| self.notes_active()) {
-            Some(n) => n.editor.takes_ctrl_c(),
-            None => over_text && self.buffers.takes_ctrl_c(),
-        };
-        if key.code == KeyCode::Char('c')
-            && key.modifiers.contains(KeyModifiers::CONTROL)
-            && !(self.help.is_none() && takes_ctrl_c)
-        {
-            if !self.buffers.blocks_quit() {
-                return true;
-            }
-            self.screen = Screen::Editor;
-            if let Some(n) = self.notes.as_mut() {
-                n.focused = false;
-            }
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return false;
         }
+        let over_text = self.screen == Screen::Editor && !self.drawer.is_open();
         if let Some(h) = self.help.as_mut() {
             if !h.key(&key) {
                 self.help = None;

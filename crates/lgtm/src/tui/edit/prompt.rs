@@ -109,7 +109,6 @@ impl Editor {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Esc => self.cancel_prompt(),
-            KeyCode::Char('c') if ctrl => self.cancel_prompt(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.step_history(true),
             KeyCode::Char('p') if ctrl => self.step_history(true),
@@ -400,18 +399,18 @@ mod tests {
     }
 
     #[test]
-    fn backspace_on_an_empty_line_keeps_it_and_ctrl_c_closes_it() {
+    fn backspace_on_an_empty_line_keeps_it_and_esc_closes_it() {
         let (_dir, mut e) = editor_on("ab a\n");
         press(&mut e, ":<bs><bs>");
         assert_eq!(typed(&e), Some((":".into(), 1)));
         // Chars with ctrl or alt don't type.
         press(&mut e, "<C-o><A-x>");
         assert_eq!(typed(&e), Some((":".into(), 1)));
-        press(&mut e, "<C-c>");
+        press(&mut e, "<esc>");
         assert!(e.prompt.is_none());
         press(&mut e, "/a");
         assert_eq!(sel(&e), (3, 3));
-        press(&mut e, "<C-c>");
+        press(&mut e, "<esc>");
         assert_eq!((e.prompt.is_none(), sel(&e)), (true, (0, 0)));
     }
 

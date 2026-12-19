@@ -824,11 +824,6 @@ impl Editor {
         self.prompt.is_some() || self.finder.is_some()
     }
 
-    /// Whether `C-c` closes something here rather than quitting.
-    pub fn takes_ctrl_c(&self) -> bool {
-        self.prompting() || (self.keys.mode == Mode::Insert && self.menu.is_some())
-    }
-
     /// Whether keys are going into text, so screen-wide keys like `?` aren't theirs.
     pub fn typing(&self) -> bool {
         if self.leader.active() {

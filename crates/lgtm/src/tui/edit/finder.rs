@@ -254,7 +254,6 @@ impl Finder {
         let page = self.rows.max(1);
         match key.code {
             KeyCode::Esc => return Outcome::Close,
-            KeyCode::Char('c') if ctrl => return Outcome::Close,
             KeyCode::Char('i') if alt => self.toggle_ignored(),
             KeyCode::Char('t') if ctrl => self.peeking = !self.peeking,
             KeyCode::Enter if alt => return self.picked(How::Behind),

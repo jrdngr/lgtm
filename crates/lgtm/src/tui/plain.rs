@@ -88,7 +88,7 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                         let asked = match key.code == KeyCode::Char('c')
                             && key.modifiers.contains(KeyModifiers::CONTROL)
                         {
-                            true => Asked::Quit,
+                            true => Asked::None,
                             false => p.key(key),
                         };
                         match asked {
@@ -119,9 +119,6 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
                         } else if key.code == KeyCode::Char('c')
                             && key.modifiers.contains(KeyModifiers::CONTROL)
                         {
-                            if !e.blocks_quit() {
-                                return Ok(());
-                            }
                         } else if let Some(h) = help.as_mut() {
                             if !h.key(&key) {
                                 help = None;

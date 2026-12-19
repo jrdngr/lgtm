@@ -239,7 +239,7 @@ impl Editor {
             KeyCode::Char('d') if ctrl => menu.pick(half, b),
             KeyCode::PageUp => menu.pick(-half, b),
             KeyCode::Char('u') if ctrl => menu.pick(-half, b),
-            KeyCode::Char('c') if ctrl => {
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::ALT) => {
                 menu.revert(b);
                 self.menu = None;
                 self.ask_signature();
@@ -479,9 +479,9 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_c_takes_the_pick_out_and_closes_only_the_menu() {
+    fn alt_c_takes_the_pick_out_and_closes_only_the_menu() {
         let (_dir, mut e) = menu_on("x.pu|;\n", pu());
-        press(&mut e, "<tab><tab><C-c>");
+        press(&mut e, "<tab><tab><A-c>");
         assert_eq!(text(&e), "x.pu;\n");
         assert!(e.menu.is_none());
         assert_eq!(e.keys.mode, Mode::Insert);

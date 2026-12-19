@@ -117,7 +117,7 @@ const CODE: &[(&str, &str)] = &[
     ("] D  [ D", "last, first problem"),
     ("C-x", "complete, in insert mode"),
     ("A-n  A-p", "next, previous signature"),
-    ("A-c", "close signature"),
+    ("A-c", "close completion, signature"),
 ];
 
 const NOTES: &[(&str, &str)] = &[
