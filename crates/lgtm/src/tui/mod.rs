@@ -28,6 +28,7 @@ mod term;
 mod versions;
 mod walk;
 mod watch;
+mod wheel;
 mod width;
 mod workspaces;
 

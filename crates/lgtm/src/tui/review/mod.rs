@@ -760,7 +760,7 @@ impl Review {
     /// A click on a file in the list goes to it, a click on a file header's checkbox checks
     /// the file, a click elsewhere on the header folds or unfolds it, a click elsewhere in the
     /// diff moves the cursor there, or while selecting text, on code, moves the selection's
-    /// cursor there. A drag selects lines, and the wheel scrolls.
+    /// cursor there. A drag selects lines, and the wheel scrolls, sideways too without word wrap.
     pub fn mouse(&mut self, ev: MouseEvent, store: Option<&mut Store>) {
         let at = Position::new(ev.column, ev.row);
         self.pinned = true;
@@ -776,6 +776,11 @@ impl Review {
             self.anchor = None;
             self.grown.clear();
             self.selecting = None;
+        }
+        if !self.list_area.contains(at)
+            && let Some(by) = crate::tui::wheel::sideways(ev)
+        {
+            return self.scroll_side(by);
         }
         match ev.kind {
             MouseEventKind::ScrollDown if self.list_area.contains(at) => self.list_top += 3,
@@ -1126,6 +1131,53 @@ mod tests {
         assert_eq!(r.left, 10);
         press(&mut r, KeyCode::Char('h'));
         assert_eq!(r.left, 6);
+    }
+
+    #[test]
+    fn a_sideways_or_shift_wheel_scrolls_the_code_unless_it_wraps() {
+        let mut r = review();
+        r.width = 80;
+        r.files[0].hunks[0].rows[0].text = "x".repeat(77);
+        let wheel = |r: &mut Review, kind, modifiers| {
+            let ev = MouseEvent {
+                kind,
+                column: 10,
+                row: 5,
+                modifiers,
+            };
+            r.mouse(ev, None);
+            r.left
+        };
+        assert_eq!(
+            wheel(&mut r, MouseEventKind::ScrollRight, KeyModifiers::NONE),
+            3
+        );
+        assert_eq!(
+            wheel(&mut r, MouseEventKind::ScrollDown, KeyModifiers::SHIFT),
+            6
+        );
+        assert_eq!(
+            wheel(&mut r, MouseEventKind::ScrollRight, KeyModifiers::NONE),
+            9
+        );
+        assert_eq!(
+            wheel(&mut r, MouseEventKind::ScrollRight, KeyModifiers::NONE),
+            10
+        );
+        assert_eq!(
+            wheel(&mut r, MouseEventKind::ScrollLeft, KeyModifiers::NONE),
+            7
+        );
+        assert_eq!(
+            wheel(&mut r, MouseEventKind::ScrollUp, KeyModifiers::SHIFT),
+            4
+        );
+        r.wrap = true;
+        r.left = 0;
+        assert_eq!(
+            wheel(&mut r, MouseEventKind::ScrollRight, KeyModifiers::NONE),
+            0
+        );
     }
 
     #[test]

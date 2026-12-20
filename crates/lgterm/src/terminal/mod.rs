@@ -104,6 +104,8 @@ pub struct TermView {
     grid: Option<(Point<Pixels>, Size<Pixels>)>,
     /// Scroll distance not yet turned into whole lines.
     scroll_rest: f32,
+    /// Sideways scroll distance not yet turned into whole columns.
+    scroll_side_rest: f32,
     /// Where a selection drag started, in screen rows.
     drag_from: Option<(u16, u32)>,
     /// Where the button went down, until the drag has gone far enough to select.
@@ -194,6 +196,7 @@ impl TermView {
                 fit: None,
                 grid: None,
                 scroll_rest: 0.,
+                scroll_side_rest: 0.,
                 drag_from: None,
                 press_at: None,
                 mouse_down: false,

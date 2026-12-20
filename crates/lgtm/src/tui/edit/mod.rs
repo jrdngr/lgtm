@@ -464,8 +464,9 @@ impl Editor {
 
     /// A click in the sidebar opens a file or a folder, and the wheel scrolls it. Over the
     /// text the wheel scrolls the view three lines a notch, the cursor moving only to stay in
-    /// its margin, unless there's a selection to keep. A click or a drag moves the cursor or
-    /// selects, and a Shift- or Alt-click stretches the selection.
+    /// its margin, unless there's a selection to keep. Without word wrap, a sideways or
+    /// Shift-wheel scrolls three columns a notch, the cursor staying put. A click or a drag
+    /// moves the cursor or selects, and a Shift- or Alt-click stretches the selection.
     pub fn mouse(&mut self, ev: ratatui::crossterm::event::MouseEvent) {
         use ratatui::crossterm::event::{MouseButton, MouseEventKind};
         if self.finder.is_some() {
@@ -473,7 +474,11 @@ impl Editor {
         }
         if matches!(
             ev.kind,
-            MouseEventKind::Down(_) | MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
+            MouseEventKind::Down(_)
+                | MouseEventKind::ScrollDown
+                | MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollLeft
+                | MouseEventKind::ScrollRight
         ) {
             self.close_menu();
         }
@@ -493,6 +498,9 @@ impl Editor {
             return;
         }
         if !self.sidebar.contains(ev.column, ev.row) || self.drag_from.is_some() {
+            if let Some(by) = crate::tui::wheel::sideways(ev) {
+                return self.scroll_side(by);
+            }
             let by = match ev.kind {
                 MouseEventKind::ScrollDown => 3,
                 MouseEventKind::ScrollUp => -3,

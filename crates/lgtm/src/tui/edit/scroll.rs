@@ -221,6 +221,35 @@ impl Editor {
         let visible = open.folds.visible(open.buf.last_line());
         open.scroll(&visible, area, by, moved, select);
     }
+
+    /// Moves the view `by` columns, right when positive, no further than the widest line in
+    /// view needs, and leaves the cursor where it is until the next key.
+    pub(super) fn scroll_side(&mut self, by: isize) {
+        let area = self.area();
+        if area.wrap {
+            return;
+        }
+        let Some(open) = self.open.get_mut(self.cur) else {
+            return;
+        };
+        open.folds.update(&open.buf);
+        let visible = open.folds.visible(open.buf.last_line());
+        let first = visible.partition_point(|&l| l < open.top);
+        let b = &open.buf;
+        let widest = visible[first..]
+            .iter()
+            .take(area.height)
+            .map(|&l| column(b, b.line_end(l)))
+            .max()
+            .unwrap_or(0);
+        let most = widest.saturating_sub(area.width.saturating_sub(1));
+        open.left = if by > 0 {
+            (open.left + by as usize).min(most.max(open.left))
+        } else {
+            open.left.saturating_sub(by.unsigned_abs())
+        };
+        open.loose = true;
+    }
 }
 
 #[cfg(test)]
@@ -333,6 +362,40 @@ pub(super) mod tests {
         assert_eq!(wheel(&mut e, true, 1), (6, 11));
         assert_eq!(wheel(&mut e, false, 2), (0, 11));
         assert_eq!(wheel(&mut e, true, 40), (94, 99));
+    }
+
+    #[test]
+    fn a_sideways_wheel_scrolls_columns_up_to_the_widest_line_in_view_and_a_key_brings_the_cursor_back()
+     {
+        use ratatui::crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
+        let (_dir, mut e) = editor(100);
+        std::fs::write(
+            e.root.join("c.txt"),
+            format!("{}\n{}\n", "y".repeat(40), "y".repeat(10)),
+        )
+        .unwrap();
+        e.open("c.txt", 1).unwrap();
+        draw(&mut e);
+        let side = |e: &mut Editor, kind, ticks| {
+            for _ in 0..ticks {
+                e.mouse(MouseEvent {
+                    kind,
+                    column: 10,
+                    row: 1,
+                    modifiers: KeyModifiers::NONE,
+                });
+                draw(e);
+            }
+            e.open[e.cur].left
+        };
+        assert_eq!(side(&mut e, MouseEventKind::ScrollRight, 2), 6);
+        assert_eq!(side(&mut e, MouseEventKind::ScrollRight, 10), 17);
+        assert_eq!(side(&mut e, MouseEventKind::ScrollLeft, 1), 14);
+        assert_eq!(e.current().unwrap().sel.head, 0);
+        press(&mut e, "l");
+        assert_eq!(e.open[e.cur].left, 0);
+        e.wrap = true;
+        assert_eq!(side(&mut e, MouseEventKind::ScrollRight, 1), 0);
     }
 
     fn folded() -> (tempfile::TempDir, Editor) {

@@ -386,6 +386,7 @@ impl TermView {
 
     pub(super) fn scroll(&mut self, ev: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some((_, cell)) = self.grid else { return };
+        self.scroll_side(ev, cell.width.as_f32());
         self.scroll_rest += ev.delta.pixel_delta(cell.height).y.as_f32();
         let lines = (self.scroll_rest / cell.height.as_f32()).trunc();
         if lines == 0. {
@@ -436,6 +437,34 @@ impl TermView {
             };
             self.vt.scroll_viewport(ScrollViewport::Delta(delta));
             cx.notify();
+        }
+    }
+
+    /// Sends sideways scrolling to a program that reports the mouse, a wheel button press per
+    /// column of `cell_width`: six to the left, seven to the right.
+    fn scroll_side(&mut self, ev: &ScrollEvent, cell_width: f32) {
+        if !self.reports_mouse(&ev.modifiers) {
+            self.scroll_side_rest = 0.;
+            return;
+        }
+        self.scroll_side_rest += ev.delta.pixel_delta(px(cell_width)).x.as_f32();
+        let cols = (self.scroll_side_rest / cell_width).trunc();
+        if cols == 0. {
+            return;
+        }
+        self.scroll_side_rest -= cols * cell_width;
+        let button = if cols > 0. {
+            mouse::Button::Six
+        } else {
+            mouse::Button::Seven
+        };
+        for _ in 0..cols.abs() as usize {
+            self.send_mouse(
+                mouse::Action::Press,
+                Some(button),
+                ev.position,
+                &ev.modifiers,
+            );
         }
     }
 }
