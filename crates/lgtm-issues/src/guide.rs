@@ -40,7 +40,8 @@ default it's your lgterm tab's name.
   in the qq shape: the last decision, `Question N of M`, `Qn — <subject>`, `Context:` bullets,
   `Options:` numbered with the recommendation first, each with `Pro:`/`Con:`/`Risk:` bullets,
   and a `Recommendation:` line. `--after` holds it until `Qm` is answered. End your turn after
-  asking: answers arrive as messages in your terminal.
+  asking: answers arrive as messages in your terminal. In lgterm the question shows there too,
+  so don't ask it again with `lgterm ask`.
 - An answer picks an option, with notes or not. A reply instead says none of the options fit:
   the question is closed, so rethink it with what the reply says and ask a new one if needed.
 - `lgtm issues answer <id> <Qn> [--pick <n>] ["<text>"]` answers for the user, when they give

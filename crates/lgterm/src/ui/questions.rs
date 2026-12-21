@@ -8,6 +8,9 @@ use gpui::{
     Window, actions, point, px,
 };
 
+use lgterm_proto::IssueQuestion;
+use lgtm_issues::linked;
+
 use super::Workspace;
 use super::overlay::Overlay;
 use crate::agents::messages::{Re, clock};
@@ -174,7 +177,7 @@ impl Workspace {
         let Some(Overlay::Questions(a)) = &self.overlay else {
             return;
         };
-        let (id, term) = (a.current, a.term);
+        let id = a.current;
         let draft = self.drafts.get(&id).cloned().unwrap_or_default();
         let response = match draft.pick {
             Some(option) => Response::Pick {
@@ -189,8 +192,11 @@ impl Workspace {
                 id,
                 line: q.title(),
             });
-            self.send_message(None, q.term, text, re, window, cx)
-                .map(|_| q)
+            let (to, text) = match &q.issue {
+                Some(at) => self.answer_issue(at, &response, &q)?,
+                None => (q.term, text),
+            };
+            self.send_message(None, to, text, re, window, cx).map(|_| q)
         });
         let q = match sent {
             Ok(q) => q,
@@ -206,9 +212,36 @@ impl Workspace {
                 return;
             }
         };
-        self.agents.answered(id);
-        self.drafts.remove(&id);
+        self.done_with(&q, window, cx);
+    }
+
+    /// Records an issue's answer in the issue. Returns the terminal the issue's answers go to,
+    /// or the asker's when that's gone, and the message for it.
+    fn answer_issue(
+        &self,
+        at: &IssueQuestion,
+        response: &Response,
+        q: &Question,
+    ) -> Result<(TermId, String), String> {
+        let sent =
+            linked::answer(at, &lgtm_issues::user(), response).map_err(|e| format!("{e:#}"))?;
+        let sent = sent.ok_or("the answer is saved, but the issue names no terminal")?;
+        let to = TermId::parse(&sent.to)
+            .filter(|t| self.terms.contains_key(t))
+            .unwrap_or(q.term);
+        Ok((to, sent.text))
+    }
+
+    /// Drops `q`, and when it's the one shown, shows the next: the same agent's first.
+    fn done_with(&mut self, q: &Question, window: &mut Window, cx: &mut Context<Self>) {
+        self.agents.answered(q.id);
+        self.drafts.remove(&q.id);
         self.dirty = true;
+        cx.notify();
+        let term = match &self.overlay {
+            Some(Overlay::Questions(a)) if a.current == q.id => a.term,
+            _ => return,
+        };
         let list = self.asked(term);
         let next = list
             .iter()
@@ -222,12 +255,45 @@ impl Workspace {
         }
     }
 
+    /// Drops the issues' questions that were answered in the issue.
+    pub(super) fn check_issue_questions(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let linked: Vec<Question> = self
+            .agents
+            .questions
+            .iter()
+            .filter(|q| q.issue.is_some())
+            .cloned()
+            .collect();
+        if linked.is_empty() {
+            return;
+        }
+        let closed = cx.background_spawn(async move {
+            linked
+                .into_iter()
+                .filter(|q| q.issue.as_ref().is_some_and(|at| !linked::is_open(at)))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let closed = closed.await;
+            this.update_in(cx, |w, window, cx| {
+                for q in closed {
+                    if w.agents.questions.iter().any(|p| p.id == q.id) {
+                        w.done_with(&q, window, cx);
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Takes a question from the agent in `term` and puts up a toast for it.
     pub(super) fn ask(
         &mut self,
         term: TermId,
         text: String,
         after: Option<u64>,
+        issue: Option<IssueQuestion>,
         cx: &mut Context<Self>,
     ) -> Result<u64, String> {
         let q = Question {
@@ -238,6 +304,7 @@ impl Workspace {
             time: clock(),
             text,
             after,
+            issue,
         };
         let id = self.agents.ask(q)?;
         if let Some(q) = self.agents.questions.iter().find(|q| q.id == id) {

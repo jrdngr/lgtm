@@ -1,5 +1,6 @@
 //! An opened issue: its file rendered as markdown, under a two-line header.
 
+use lgterm_proto::qq::read;
 use lgtm_tui_kit::cols;
 use lgtm_tui_kit::flow::{self, Piece};
 use lgtm_tui_kit::markdown::{Outcome, Preview};
@@ -8,7 +9,7 @@ use lgtm_tui_kit::theme::{self, CYAN, FAINT, FG, MUTED, RED, UNIQUE};
 use ratatui::crossterm::event::{KeyEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
-use super::{marks, qq};
+use super::marks;
 use crate::fields::Kind;
 use crate::issue::{Issue, Kind as LogKind};
 use crate::time;
@@ -149,9 +150,9 @@ pub fn markdown(issue: &Issue) -> String {
                 let name = asked(issue, id)
                     .and_then(|q| {
                         let n: usize = n.trim().parse().ok()?;
-                        qq::options(&q.text).into_iter().find(|(k, _)| *k == n)
+                        read(&q.text).options.into_iter().find(|o| o.n == n)
                     })
-                    .map(|(_, name)| format!(" · {name}"))
+                    .map(|o| format!(" · {}", o.name))
                     .unwrap_or_default();
                 out += &format!("**Picked {}**{name}\n\n", n.trim());
                 if !notes.trim().is_empty() {

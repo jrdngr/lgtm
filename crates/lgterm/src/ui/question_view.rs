@@ -7,13 +7,14 @@ use gpui::{
     ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rgb, rgba,
 };
 
+use lgterm_proto::qq::{Opt, Shape, Tag};
+
 use super::Workspace;
 use super::message_body::inline;
 use super::questions::{
     Asking, CONTEXT, CloseQuestions, Draft, NextQuestion, PrevQuestion, SendAnswer,
 };
 use crate::agents::Question;
-use crate::agents::qq::{Opt, Shape, Tag};
 use crate::model::Tab;
 use crate::theme;
 

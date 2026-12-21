@@ -1,11 +1,11 @@
 //! Questions agents ask the user in the qq shape, and the answers that go back to them.
 
+use lgterm_proto::IssueQuestion;
+use lgterm_proto::qq::{Response, Shape, parse, read};
 use serde::{Deserialize, Serialize};
 
 use super::Agents;
 use super::messages::SpaceTag;
-use super::qq::Shape;
-use super::qq::parse;
 use crate::model::TermId;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -22,18 +22,14 @@ pub struct Question {
     pub text: String,
     /// Held until this question of the same terminal is answered.
     pub after: Option<u64>,
-}
-
-/// How the user answered: an option with notes, or words instead.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Response {
-    Pick { option: usize, notes: String },
-    Reply(String),
+    /// The issue that holds it, which gets the answer too.
+    #[serde(default)]
+    pub issue: Option<IssueQuestion>,
 }
 
 impl Question {
     pub fn shape(&self) -> Shape {
-        parse(&self.text).unwrap_or_default()
+        read(&self.text)
     }
 
     /// `Q3 — Subject`, as a reply to it shows.
@@ -89,9 +85,18 @@ pub fn answer_text(q: &Question, response: &Response, waiting: &[(String, u64)])
 
 impl Agents {
     /// Takes a question from the agent in `q.term`. Refuses one not in the qq shape, or held
-    /// for a question that isn't one of that terminal's.
+    /// for a question that isn't one of that terminal's. An issue's can go without options,
+    /// and asked again it takes the old one's place.
     pub fn ask(&mut self, mut q: Question) -> Result<u64, String> {
-        parse(&q.text)?;
+        if let Some(at) = &q.issue {
+            q.after = at
+                .after
+                .as_deref()
+                .and_then(|qid| self.in_issue(at, qid))
+                .map(|p| p.id);
+        } else {
+            parse(&q.text)?;
+        }
         if let Some(after) = q.after
             && !self
                 .questions
@@ -102,9 +107,29 @@ impl Agents {
         }
         q.id = self.next_id();
         let id = q.id;
+        let old = q
+            .issue
+            .as_ref()
+            .and_then(|at| self.in_issue(at, &at.qid))
+            .map(|old| old.id);
+        if let Some(old) = old {
+            self.questions.retain(|p| p.id != old);
+            for p in self.questions.iter_mut().filter(|p| p.after == Some(old)) {
+                p.after = Some(id);
+            }
+        }
         self.questions.push(q);
         self.changed = true;
         Ok(id)
+    }
+
+    /// Question `qid` of the issue `at` is in.
+    fn in_issue(&self, at: &IssueQuestion, qid: &str) -> Option<&Question> {
+        self.questions.iter().find(|q| {
+            q.issue
+                .as_ref()
+                .is_some_and(|i| i.folder == at.folder && i.issue == at.issue && i.qid == qid)
+        })
     }
 
     /// Withdraws question `id`, which `term` asked. Questions held for it aren't any more.
@@ -195,7 +220,32 @@ impl Agents {
 pub(super) mod tests {
     use super::*;
 
-    use crate::agents::qq::tests::Q;
+    const Q: &str = "✅ Q2: Middleware owns the redirect
+
+- Q5 rewritten: no guards.
+
+Question 3 of 4
+Q3 — Where an expired session goes
+
+Context:
+
+- `/account` sends a stale cookie to `/login`,
+  which sends it back.
+- The iOS app reads 401 bodies.
+
+Options:
+
+1. `/login?next=<path>` (recommended)
+   Back to login, then where they were.
+   - Pro: one code path
+   - Con: no reason shown
+2. 401 and a login sheet
+   The client shows a sheet.
+   - Risk: every client has to handle it
+
+Recommendation: option 1. It fixes the loop
+in one place.
+";
 
     pub(in crate::agents) fn question(id: u64, term: u64, after: Option<u64>) -> Question {
         Question {
@@ -206,7 +256,35 @@ pub(super) mod tests {
             time: "14:02".into(),
             text: Q.into(),
             after,
+            issue: None,
         }
+    }
+
+    fn in_issue(qid: &str, after: Option<&str>) -> Question {
+        Question {
+            text: format!("{qid} — Login loops\n\nWhere?"),
+            issue: Some(IssueQuestion {
+                folder: "/issues".into(),
+                issue: 4,
+                qid: qid.into(),
+                after: after.map(Into::into),
+            }),
+            ..question(0, 3, None)
+        }
+    }
+
+    #[test]
+    fn an_issues_question_needs_no_options_and_asked_again_takes_its_own_place() {
+        let mut a = Agents::default();
+        let first = a.ask(in_issue("Q1", None)).unwrap();
+        let second = a.ask(in_issue("Q2", Some("Q1"))).unwrap();
+        let again = a.ask(in_issue("Q1", None)).unwrap();
+        let open: Vec<_> = a.questions.iter().map(|q| (q.id, q.after)).collect();
+        assert_eq!(open, [(second, Some(again)), (again, None)]);
+        assert_ne!(first, again);
+        let mut plain = in_issue("Q1", None);
+        plain.issue = None;
+        assert!(a.ask(plain).is_err());
     }
 
     #[test]

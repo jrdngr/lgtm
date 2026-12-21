@@ -1,6 +1,8 @@
 //! What can happen to an issue, shared by the CLI and the TUI.
 
 use anyhow::{Context, Result, bail};
+pub use lgterm_proto::qq::Response;
+use lgterm_proto::qq::read;
 
 use crate::fields::{self, Kind};
 use crate::folder::Folder;
@@ -328,25 +330,17 @@ pub fn ask(
     })
 }
 
-/// How the user answered: an option with notes, or words instead.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Response {
-    Pick { option: usize, notes: String },
-    Reply(String),
-}
-
-impl Response {
-    fn entry(&self, qid: &str) -> (LogKind, String) {
-        match self {
-            Response::Pick { option, notes } if notes.is_empty() => {
-                (LogKind::Answer { id: qid.into() }, option.to_string())
-            }
-            Response::Pick { option, notes } => (
-                LogKind::Answer { id: qid.into() },
-                format!("{option}\n{notes}"),
-            ),
-            Response::Reply(text) => (LogKind::Reply { id: qid.into() }, text.clone()),
+/// The log entry that records `response` to `qid`.
+fn entry(response: &Response, qid: &str) -> (LogKind, String) {
+    match response {
+        Response::Pick { option, notes } if notes.is_empty() => {
+            (LogKind::Answer { id: qid.into() }, option.to_string())
         }
+        Response::Pick { option, notes } => (
+            LogKind::Answer { id: qid.into() },
+            format!("{option}\n{notes}"),
+        ),
+        Response::Reply(text) => (LogKind::Reply { id: qid.into() }, text.clone()),
     }
 }
 
@@ -354,9 +348,7 @@ impl Response {
 fn as_pick(response: &Response, question: &str) -> Response {
     if let Response::Reply(text) = response
         && let Ok(option) = text.trim().parse::<usize>()
-        && crate::tui::qq::options(question)
-            .iter()
-            .any(|(n, _)| *n == option)
+        && read(question).options.iter().any(|o| o.n == option)
     {
         return Response::Pick {
             option,
@@ -400,7 +392,7 @@ fn answer_at(
             bail!("issue #{id} has no question {qid}");
         };
         let response = &as_pick(response, &q.text);
-        let (kind, text) = response.entry(qid);
+        let (kind, text) = entry(response, qid);
         i.push(who, kind, &text, at.max(i.touched()));
         let next: Vec<String> = i
             .waiting()

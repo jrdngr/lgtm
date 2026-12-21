@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use crate::folder::Folder;
 use crate::issue::Asked;
 use crate::workflow::Verb;
-use crate::{guide, lgterm, ops, time};
+use crate::{guide, lgterm, linked, ops, time};
 
 pub const USAGE: &str = "usage: lgtm issues [-C <dir>]
        lgtm issues [-C <dir>] init
@@ -217,6 +217,11 @@ pub fn run(args: Args, side: Side) -> Result<()> {
                 t => t,
             };
             ops::ask(&folder, issue, qid, after, &who(), lgterm::term(), &text)?;
+            if let Some(term) = lgterm::term()
+                && let Err(e) = lgterm::ask(linked::request(&folder, issue, qid, term)?)
+            {
+                eprintln!("lgtm issues: asked, but lgterm didn't take it: {e:#}");
+            }
         }
         "answer" => {
             let pick = flag(&mut rest, "--pick")?;

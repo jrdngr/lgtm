@@ -248,7 +248,12 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             if text.trim().is_empty() {
                 return Err("the question is empty".into());
             }
-            Request::Ask { term, text, after }
+            Request::Ask {
+                term,
+                text,
+                after,
+                issue: None,
+            }
         }
         "questions" => Request::Questions {
             term: this_term().ok_or("not inside an lgterm terminal")?,

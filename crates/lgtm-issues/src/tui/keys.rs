@@ -1,12 +1,13 @@
 //! The issues screen's keys and pastes, on the list, an issue and a question.
 
+use lgterm_proto::qq::read;
 use lgtm_tui_kit::input::Input;
 use lgtm_tui_kit::markdown::Outcome as ViewOutcome;
 use lgtm_tui_kit::mode::{self, Mode};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::list::Row;
-use super::{Ask, Issues, Outcome, Screen, qq};
+use super::{Ask, Issues, Outcome, Screen};
 use crate::ops;
 
 impl Issues {
@@ -253,7 +254,7 @@ impl Issues {
                     let count = self
                         .issue(id)
                         .and_then(|i| i.log.iter().rev().find(|e| e.qid() == Some(&qid)))
-                        .map_or(0, |q| qq::options(&q.text).len());
+                        .map_or(0, |q| read(&q.text).options.len());
                     let draft = self.drafts.entry((id, qid)).or_default();
                     if n <= count {
                         draft.pick = Some(n);

@@ -7,7 +7,6 @@ pub mod kind;
 pub mod launch;
 pub mod messages;
 pub mod owner;
-pub mod qq;
 pub mod questions;
 pub mod status;
 mod tracking;
@@ -21,8 +20,9 @@ use serde_json::{Value, json};
 use crate::model::TermId;
 pub use hint::Hint;
 pub use kind::Kind;
+pub use lgterm_proto::qq::Response;
 pub use messages::Message;
-pub use questions::{Question, Response};
+pub use questions::Question;
 pub use status::Status;
 
 /// Polls in a row with no sign of work before a hooked agent that never said it stopped

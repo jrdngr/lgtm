@@ -2,6 +2,7 @@
 //! pros, cons and risks, and the recommendation, with markdown inside the text: code spans,
 //! emphasis, links, headings and fenced code.
 
+use lgterm_proto::qq::numbered;
 use lgtm_tui_kit::markdown::{CODE, inline};
 use lgtm_tui_kit::theme::{self, ACCENT, AMBER, BLANK, FAINT, FG, GREEN, MUTED, RED};
 use ratatui::style::{Color, Style};
@@ -12,14 +13,6 @@ use super::wrap::{Runs, wrap};
 pub struct Line {
     pub runs: Runs,
     pub option: Option<usize>,
-}
-
-/// An option's number, from a `2. ` line at the left edge.
-fn option_number(line: &str) -> Option<usize> {
-    let (n, rest) = line.split_once(". ")?;
-    (!n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) && !rest.is_empty())
-        .then(|| n.parse().ok())
-        .flatten()
 }
 
 /// The option each source line belongs to: from its numbered line through the indented
@@ -43,7 +36,7 @@ fn owners(lines: &[&str]) -> Vec<Option<usize>> {
             continue;
         }
         if !line.starts_with(' ') {
-            current = in_options.then(|| option_number(line)).flatten();
+            current = in_options.then(|| numbered(line)).flatten().map(|(n, _)| n);
             if current.is_none() {
                 in_options = false;
             }
@@ -51,22 +44,6 @@ fn owners(lines: &[&str]) -> Vec<Option<usize>> {
         out[i] = current;
     }
     out
-}
-
-/// The options' names, by number, without `(recommended)`.
-pub fn options(text: &str) -> Vec<(usize, String)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let owner = owners(&lines);
-    lines
-        .iter()
-        .zip(owner)
-        .filter(|(l, o)| o.is_some() && !l.starts_with(' '))
-        .filter_map(|(l, _)| {
-            let n = option_number(l)?;
-            let name = l.split_once(". ")?.1;
-            Some((n, name.replace("(recommended)", "").trim().to_owned()))
-        })
-        .collect()
 }
 
 fn s(text: &str, c: Color) -> (String, Style) {
@@ -229,19 +206,6 @@ Recommendation: option 1.
 
     fn text(line: &Line) -> String {
         line.runs.iter().map(|(t, _)| t.as_str()).collect()
-    }
-
-    #[test]
-    fn options_are_the_numbered_lines_under_options() {
-        let names = options(Q);
-        assert_eq!(
-            names,
-            [
-                (1, "/login?next=<path>".to_string()),
-                (2, "/ with a toast".to_string())
-            ]
-        );
-        assert!(options("1. not under Options:\n").is_empty());
     }
 
     #[test]

@@ -9,6 +9,7 @@ mod guide;
 mod header;
 mod issue;
 mod lgterm;
+pub mod linked;
 mod ops;
 pub mod skill;
 mod time;

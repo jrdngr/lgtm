@@ -33,6 +33,13 @@ pub enum Tag {
     Risk,
 }
 
+/// How the user answered: an option with notes, or words instead.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Response {
+    Pick { option: usize, notes: String },
+    Reply(String),
+}
+
 /// `Q3 — Subject`, with an em dash or a plain one.
 fn header(line: &str) -> Option<(String, String)> {
     let (id, subject) = line.split_once(" — ").or_else(|| line.split_once(" - "))?;
@@ -45,7 +52,7 @@ fn header(line: &str) -> Option<(String, String)> {
 }
 
 /// `2. Name` at the left edge: its number and the rest.
-fn numbered(line: &str) -> Option<(usize, &str)> {
+pub fn numbered(line: &str) -> Option<(usize, &str)> {
     let (n, rest) = line.split_once(". ")?;
     let n = n.parse().ok()?;
     (!rest.trim().is_empty()).then_some((n, rest))
@@ -71,18 +78,35 @@ enum Section {
 /// Reads `text` as a qq question. Refuses one without a `Qn — subject` line or numbered
 /// options under `Options:`.
 pub fn parse(text: &str) -> Result<Shape, String> {
+    let shape = read(text);
+    if shape.qid.is_empty() {
+        return Err("the question needs a `Q<n> — <subject>` line".into());
+    }
+    if shape.options.is_empty() {
+        return Err("the question needs numbered options under `Options:`".into());
+    }
+    Ok(shape)
+}
+
+/// Reads what there is of the qq shape in `text`. Without a `Qn — subject` line, the id and
+/// subject are empty and all of it is the question's body.
+pub fn read(text: &str) -> Shape {
     let lines: Vec<&str> = text.lines().collect();
-    let at = lines
+    let found = lines
         .iter()
-        .position(|l| header(l.trim()).is_some())
-        .ok_or("the question needs a `Q<n> — <subject>` line")?;
-    let (qid, subject) = header(lines[at].trim()).unwrap_or_default();
+        .enumerate()
+        .find_map(|(i, l)| Some((i, header(l.trim())?)));
+    let (before, body) = match &found {
+        Some((at, _)) => (&lines[..*at], &lines[at + 1..]),
+        None => (&lines[..0], &lines[..]),
+    };
+    let (qid, subject) = found.map(|(_, h)| h).unwrap_or_default();
     let mut shape = Shape {
         qid,
         subject,
         ..Shape::default()
     };
-    for line in &lines[..at] {
+    for line in before {
         let t = line.trim();
         if let Some(rest) = t.strip_prefix("- ") {
             shape.effects.push(rest.to_owned());
@@ -94,7 +118,7 @@ pub fn parse(text: &str) -> Result<Shape, String> {
         }
     }
     let mut section = Section::Context;
-    for line in &lines[at + 1..] {
+    for line in body {
         let t = line.trim();
         if t.is_empty() {
             continue;
@@ -158,17 +182,14 @@ pub fn parse(text: &str) -> Result<Shape, String> {
             }
         }
     }
-    if shape.options.is_empty() {
-        return Err("the question needs numbered options under `Options:`".into());
-    }
-    Ok(shape)
+    shape
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
 
-    pub const Q: &str = "✅ Q2: Middleware owns the redirect
+    const Q: &str = "✅ Q2: Middleware owns the redirect
 
 - Q5 rewritten: no guards.
 
@@ -239,5 +260,15 @@ in one place.
         assert!(parse("Where should it go?\n\nOptions:\n\n1. Here\n").is_err());
         assert!(parse("Q1 — Where it goes\n\nContext:\n\n- loops\n").is_err());
         assert!(parse("Q1 - Where it goes\n\nOptions:\n\n1. Here\n").is_ok());
+    }
+
+    #[test]
+    fn text_without_a_subject_line_still_gives_its_context_and_options() {
+        let s = read("Where should it go?\n\nOptions:\n\n1. Here (recommended)\n2. There\n");
+        assert_eq!((s.qid.as_str(), s.subject.as_str()), ("", ""));
+        assert_eq!(s.context, ["Where should it go?"]);
+        let names: Vec<_> = s.options.iter().map(|o| (o.n, o.name.as_str())).collect();
+        assert_eq!(names, [(1, "Here"), (2, "There")]);
+        assert!(read("1. not under options").options.is_empty());
     }
 }

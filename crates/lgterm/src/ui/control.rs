@@ -111,9 +111,14 @@ impl Workspace {
                     Reply::Ok(out.unwrap_or_default())
                 }
                 Request::Ls { json, tree } => Reply::Ok(self.list(json, tree, cx)),
-                Request::Ask { term, text, after } => {
+                Request::Ask {
+                    term,
+                    text,
+                    after,
+                    issue,
+                } => {
                     let id = self.term_arg(&term)?;
-                    let n = self.ask(id, text, after, cx).map_err(Reply::Err)?;
+                    let n = self.ask(id, text, after, issue, cx).map_err(Reply::Err)?;
                     Reply::Ok(format!("#{n}"))
                 }
                 Request::Unask { term, id } => {

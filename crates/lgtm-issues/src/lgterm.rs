@@ -72,3 +72,8 @@ pub fn send(to: &str, text: &str) -> Result<()> {
     })
     .map(|_| ())
 }
+
+/// Shows the user a question in lgterm.
+pub fn ask(question: Request) -> Result<()> {
+    call(&question).map(|_| ())
+}

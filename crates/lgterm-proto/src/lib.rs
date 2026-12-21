@@ -2,6 +2,8 @@
 //! terminal gets, and the control socket's requests and replies, one JSON line each way per
 //! connection.
 
+pub mod qq;
+
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -47,6 +49,19 @@ pub enum Place {
     SpaceRight,
     SpaceDown,
     Layout,
+}
+
+/// A question kept in an issue's file, which holds its answer too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueQuestion {
+    /// The issues folder.
+    pub folder: PathBuf,
+    pub issue: u32,
+    /// Its id in the issue, like `Q3`.
+    pub qid: String,
+    /// The question of the same issue it's held for.
+    #[serde(default)]
+    pub after: Option<String>,
 }
 
 /// Terminals travel as the text the user typed, so the app can say which one doesn't exist.
@@ -105,6 +120,9 @@ pub enum Request {
         text: String,
         #[serde(default)]
         after: Option<u64>,
+        /// Where the question is kept, when an issue holds it.
+        #[serde(default)]
+        issue: Option<IssueQuestion>,
     },
     /// Withdraws question `id`, which the agent in `term` asked.
     Unask {
