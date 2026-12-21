@@ -111,6 +111,9 @@ impl Editor {
         if let Some(f) = self.finder.as_ref() {
             let mut hints = vec![("↑ ↓", "move", false), ("Enter", "open", false)];
             hints.push(("A-i", "ignored", f.with_ignored()));
+            if let Some(on) = f.regex() {
+                hints.push(("C-r", "regex", on));
+            }
             hints.push(("C-t", "preview", f.peeking()));
             hints.push(("Esc", "close", false));
             return hints;

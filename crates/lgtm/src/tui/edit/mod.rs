@@ -25,6 +25,7 @@ mod reveal;
 mod save;
 mod scratch;
 mod scroll;
+mod search;
 mod session;
 mod sidebar;
 mod signature;
