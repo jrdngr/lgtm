@@ -1,6 +1,6 @@
 //! The PR's threads from GitHub, read-only: each under the last line it's on, numbered with
-//! their id (#12), or at the top of its file once outdated. `p` pulls
-//! them again, and `H` hides them.
+//! their id (#12), or at the top of its file once outdated. `P` shows
+//! and hides them.
 
 use lgtm_core::review::matching::Remaps;
 use lgtm_core::store::{Comment, Store};

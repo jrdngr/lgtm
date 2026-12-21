@@ -1,5 +1,4 @@
-//! Threads pulled from a PR on GitHub, kept as comments in the store. The desktop and terminal
-//! apps share them, so a thread has the same id in both.
+//! Threads pulled from a PR on GitHub, kept as comments in the store.
 
 use std::collections::HashMap;
 

@@ -96,7 +96,6 @@ pub enum Msg {
     },
     /// A jj menu motion ran.
     Acted(anyhow::Result<u32>),
-    /// The bookmarks nearest a commit, for Set bookmark.
     /// A file lgterm asked to open: a name in the workspace and a line from 1.
     Open {
         name: String,
@@ -106,6 +105,7 @@ pub enum Msg {
     WorkspaceName(String),
     /// The repo's workspaces.
     Workspaces(anyhow::Result<Vec<lgtm_core::jj::WorkspaceInfo>>),
+    /// The bookmarks nearest a commit, for Set bookmark.
     Bookmarks(anyhow::Result<Vec<String>>),
     /// What a push would do.
     PushPlan(anyhow::Result<lgtm_core::jj::PushPlan>),

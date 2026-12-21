@@ -1,4 +1,4 @@
-//! `u` undoes the review's last mark, check or comment change, and `U` redoes it.
+//! `C-z` undoes the review's last mark, check or comment change, and `C-r` redoes it.
 
 use lgtm_core::store::Store;
 

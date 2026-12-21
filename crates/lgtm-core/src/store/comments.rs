@@ -205,10 +205,6 @@ pub(super) fn row_to_comment(r: &rusqlite::Row) -> rusqlite::Result<Comment> {
 }
 
 impl Store {
-    pub fn comments_for_paths(&self, paths: &[&str]) -> rusqlite::Result<Vec<Comment>> {
-        self.select_by_paths("comments", COLUMNS, paths, row_to_comment)
-    }
-
     pub fn comment(&self, id: i64) -> rusqlite::Result<Option<Comment>> {
         let sql = format!("SELECT {COLUMNS} FROM comments WHERE id = ?");
         self.db.query_row(&sql, [id], row_to_comment).optional()
@@ -243,14 +239,6 @@ impl Store {
         Ok(())
     }
 
-    pub fn set_conversation(&self, id: i64, conversation: &Conversation) -> rusqlite::Result<()> {
-        self.db.execute(
-            "UPDATE comments SET workshop = ? WHERE id = ?",
-            params![serde_json::to_string(conversation).map_err(json_err)?, id],
-        )?;
-        Ok(())
-    }
-
     pub fn set_comment_pins(
         &self,
         id: i64,
@@ -266,15 +254,6 @@ impl Store {
                 snippet,
                 id
             ],
-        )?;
-        Ok(())
-    }
-
-    /// Empties the comment's body if it's still `body`, so text saved since isn't lost.
-    pub fn clear_body_if(&self, id: i64, body: &str, at: i64) -> rusqlite::Result<()> {
-        self.db.execute(
-            "UPDATE comments SET body = '', updated_at = ? WHERE id = ? AND body = ?",
-            params![at, id, body],
         )?;
         Ok(())
     }
@@ -319,25 +298,22 @@ mod tests {
             review: "@".into(),
             created_at: 1,
             updated_at: 1,
-            conversation: Conversation::default(),
+            conversation: Conversation {
+                messages: vec![Message {
+                    author: Author::Agent,
+                    text: "hi".into(),
+                }],
+                suggestion: Some("ok".into()),
+            },
             github: None,
             thread: None,
         };
         c.id = store.add_comment(&c).unwrap();
-        assert_eq!(store.comments_for_paths(&["a.rs"]).unwrap(), [c.clone()]);
+        assert_eq!(store.comment(c.id).unwrap().as_ref(), Some(&c));
 
         store.set_comment_body(c.id, "because", 2).unwrap();
-        let conversation = Conversation {
-            messages: vec![Message {
-                author: Author::Agent,
-                text: "hi".into(),
-            }],
-            suggestion: Some("ok".into()),
-        };
-        store.set_conversation(c.id, &conversation).unwrap();
         let got = store.comment(c.id).unwrap().unwrap();
         assert_eq!((got.body.as_str(), got.updated_at), ("because", 2));
-        assert_eq!(got.conversation, conversation);
 
         let link = Some(GhLink {
             repo: "o/n".into(),

@@ -1,5 +1,5 @@
 //! A review's rows as marks and checks leave them: which count as done, which are left, and
-//! the summary agents read. The desktop and terminal apps build one over their own state.
+//! the summary agents read.
 
 use std::collections::{BTreeMap, HashMap};
 

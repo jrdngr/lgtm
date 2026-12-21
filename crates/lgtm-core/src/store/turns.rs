@@ -1,4 +1,5 @@
-//! Agent turns, the user's saved edits, and checkpoints: snapshots of a workspace's working copy that diffs start from.
+//! Agent turns, the user's saved edits, and checkpoints: snapshots of a workspace's working
+//! copy that diffs start from.
 
 use std::collections::HashMap;
 
@@ -76,21 +77,12 @@ pub struct Turn {
     pub removed: u32,
     pub started_at: i64,
     pub ended_at: Option<i64>,
-    /// Files the user saved in lgtm's editor.
+    /// The user's own saves.
     pub human: bool,
-    /// The terminal panel the agent ran in.
-    pub terminal: Option<String>,
-}
-
-impl Turn {
-    /// A snapshot the user took, which diffs every file.
-    pub fn is_checkpoint(&self) -> bool {
-        self.session.is_none() && !self.human
-    }
 }
 
 const COLUMNS: &str = "id, workspace, session, prompt, change_id, start, end, paths, added, \
-                       removed, started_at, ended_at, human, terminal";
+                       removed, started_at, ended_at, human";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Turn> {
     let paths: String = r.get(7)?;
@@ -108,7 +100,6 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Turn> {
         started_at: r.get(10)?,
         ended_at: r.get(11)?,
         human: r.get(12)?,
-        terminal: r.get(13)?,
     })
 }
 
@@ -172,20 +163,6 @@ impl Store {
             .optional()
     }
 
-    /// The latest agent turn running in terminal panel `terminal`, if any.
-    pub fn running_terminal_turn(&self, terminal: &str) -> rusqlite::Result<Option<Turn>> {
-        self.db
-            .query_row(
-                &format!(
-                    "SELECT {COLUMNS} FROM agent_turns WHERE terminal = ? AND session IS NOT NULL
-                     AND ended_at IS NULL ORDER BY id DESC LIMIT 1"
-                ),
-                [terminal],
-                row,
-            )
-            .optional()
-    }
-
     /// The workspace's latest agent turn that hasn't ended, if any.
     pub fn running_agent_turn(&self, workspace: &str) -> rusqlite::Result<Option<Turn>> {
         self.db
@@ -240,35 +217,6 @@ impl Store {
             "UPDATE agent_turns SET change_id = ?, end = ?, added = ?, removed = ?, ended_at = ?
              WHERE id = ?",
             params![change_id, end, added, removed, at, id],
-        )?;
-        Ok(())
-    }
-
-    /// Moves the workspace's turns on any of `from` onto `to`.
-    pub fn move_turns(&self, workspace: &str, from: &[String], to: &str) -> rusqlite::Result<()> {
-        for change in from {
-            self.db.execute(
-                "UPDATE agent_turns SET change_id = ? WHERE workspace = ? AND change_id = ?",
-                params![to, workspace, change],
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Notes the terminal panel turn `id`'s agent runs in.
-    pub fn set_turn_terminal(&self, id: i64, terminal: &str) -> rusqlite::Result<()> {
-        self.db.execute(
-            "UPDATE agent_turns SET terminal = ? WHERE id = ?",
-            params![terminal, id],
-        )?;
-        Ok(())
-    }
-
-    /// Puts turn `id` on change `to`.
-    pub fn set_turn_change(&self, id: i64, to: &str) -> rusqlite::Result<()> {
-        self.db.execute(
-            "UPDATE agent_turns SET change_id = ? WHERE id = ?",
-            params![to, id],
         )?;
         Ok(())
     }
@@ -355,27 +303,6 @@ mod tests {
         assert!(store.running_turn("s").unwrap().is_none());
         assert!(store.turns_on("ws", "c1").unwrap().is_empty());
         assert_eq!(store.turns_on("ws", "c2").unwrap().len(), 1);
-    }
-
-    #[test]
-    fn a_terminals_running_turn_is_its_latest_unended_agent_turn() {
-        let store = Store::in_memory();
-        let ended = store
-            .start_turn("ws", Some("s"), None, "c", "a", 1)
-            .unwrap();
-        store.set_turn_terminal(ended, "t1").unwrap();
-        store.end_turn(ended, "c", "b", (1, 0), 2).unwrap();
-        let running = store
-            .start_turn("ws", Some("s2"), None, "c", "b", 3)
-            .unwrap();
-        store.set_turn_terminal(running, "t1").unwrap();
-        let other = store
-            .start_turn("ws", Some("s3"), None, "c", "b", 4)
-            .unwrap();
-        store.set_turn_terminal(other, "t2").unwrap();
-        let turn = store.running_terminal_turn("t1").unwrap().unwrap();
-        assert_eq!((turn.id, turn.session.as_deref()), (running, Some("s2")));
-        assert!(store.running_terminal_turn("t3").unwrap().is_none());
     }
 
     #[test]

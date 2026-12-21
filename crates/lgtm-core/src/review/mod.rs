@@ -1,5 +1,5 @@
 //! A review's files as marks and checks see them, matching stored marks and checks onto their
-//! rows, and the edits marking and checking make. Shared by the desktop and terminal apps.
+//! rows, and the edits marking and checking make.
 
 pub mod agent;
 pub mod comments;

@@ -26,15 +26,12 @@ pub fn key(root: &Path) -> String {
 /// Names lgtm's data directory.
 pub const APP_ID: &str = "dev.lgtm.app";
 
-/// A folder of this process's own, so other crates' tests leave the user's data alone.
-#[cfg(feature = "test-support")]
+/// Where lgtm keeps its data: the platform's data directory, under [`APP_ID`]. In other
+/// crates' tests it's a folder of the process's own, which leaves the user's data alone.
 pub fn data_dir() -> Option<PathBuf> {
-    Some(std::env::temp_dir().join(format!("lgtm-test-{}", std::process::id())))
-}
-
-/// Where lgtm keeps its data: the platform's data directory, under [`APP_ID`].
-#[cfg(not(feature = "test-support"))]
-pub fn data_dir() -> Option<PathBuf> {
+    if cfg!(feature = "test-support") {
+        return Some(std::env::temp_dir().join(format!("lgtm-test-{}", std::process::id())));
+    }
     dirs::data_dir().map(|d| d.join(APP_ID))
 }
 

@@ -179,15 +179,6 @@ impl Store {
             .execute("DELETE FROM agent_comments WHERE number = ?", [number])?;
         Ok(())
     }
-
-    /// Comment `C<number>`, if there is one.
-    pub fn agent_comment(&self, number: i64) -> rusqlite::Result<Option<AgentComment>> {
-        let mut stmt = self.db.prepare(&format!(
-            "SELECT {COLUMNS} FROM agent_comments WHERE number = ?"
-        ))?;
-        let mut rows = stmt.query_map([number], row_to_comment)?;
-        rows.next().transpose()
-    }
 }
 
 #[cfg(test)]
@@ -233,9 +224,9 @@ mod tests {
             author: Some("Claude".into()),
             ..comment("c.rs")
         };
-        let added = store.add_agent_comment(&by_agent).unwrap();
+        store.add_agent_comment(&by_agent).unwrap();
         assert_eq!(
-            store.agent_comment(added.number).unwrap().unwrap().author,
+            store.agent_comments_for_paths(&["c.rs"]).unwrap()[0].author,
             Some("Claude".into())
         );
         store.set_agent_comment_body(1, "why 2?").unwrap();

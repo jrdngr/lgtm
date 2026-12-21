@@ -1,6 +1,6 @@
 //! `lgtm agent snap <label>` starts a step named `label`. It ends the agent's running turn in the
 //! workspace and starts one named for the step, or takes a checkpoint named `label` when no
-//! agent is working. Both apps list it with the workspace's turns.
+//! agent is working.
 
 use std::path::Path;
 use std::sync::Mutex;

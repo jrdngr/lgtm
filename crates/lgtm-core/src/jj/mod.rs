@@ -19,7 +19,6 @@ mod edit;
 mod files;
 pub mod git;
 mod holders;
-mod listing;
 mod log;
 mod push;
 #[cfg(any(test, feature = "test-support"))]

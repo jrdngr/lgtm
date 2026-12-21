@@ -291,7 +291,6 @@ impl Store {
         stmt.query_map(params_from_iter(paths), row)?.collect()
     }
 
-    /// Rows of `table` created by `review`.
     pub fn save_line_hashes(
         &self,
         commit: &str,

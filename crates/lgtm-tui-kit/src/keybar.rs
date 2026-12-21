@@ -111,7 +111,6 @@ fn width(text: &str, from: usize, to: usize) -> usize {
     Span::raw(part).width() + past
 }
 
-/// A box at the bottom left of `area` listing `items`' keys beside what they do.
 /// The width of the box `menu` draws for `items`.
 pub fn menu_width(items: &[(String, &str)]) -> u16 {
     let items: Vec<(&str, &str)> = items.iter().map(|(k, l)| (k.as_str(), *l)).collect();
@@ -133,6 +132,7 @@ fn widths(items: &[(&str, &str)]) -> (u16, u16, u16) {
     (kw, lw, kw + lw + 7)
 }
 
+/// A box at the bottom left of `area` listing `items`' keys beside what they do.
 fn boxed(c: &mut Canvas, area: Rect, items: &[(&str, &str)], sel: Option<usize>) {
     let (kw, _, w) = widths(items);
     let w = w.min(area.width);
