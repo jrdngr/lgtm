@@ -27,26 +27,27 @@ impl Editor {
                 }
                 return Outcome::None;
             }
-            "w" if arg.is_some() => {
-                self.save_as(arg.unwrap_or_default());
+            "w" | "w!" if arg.is_some() => {
+                self.save_as(arg.unwrap_or_default(), name == "w!");
                 return Outcome::None;
             }
             _ => {}
         }
+        let force = line.ends_with('!');
         match line {
             "w" | "w!" => {
-                self.save();
+                self.save(force);
             }
-            "wa" => {
-                self.save_all();
+            "wa" | "wa!" => {
+                self.save_all(force);
             }
             "wq" | "x" | "wq!" | "x!" => {
-                if self.save() {
+                if self.save(force) {
                     return self.quit(false);
                 }
             }
             "wqa" | "xa" | "wqa!" | "xa!" => {
-                if self.save_all() {
+                if self.save_all(force) {
                     return self.quit(false);
                 }
             }
@@ -57,7 +58,7 @@ impl Editor {
             "close" | "c" => return self.close(false),
             "close!" | "c!" => return self.close(true),
             "wc" | "wc!" | "wclose" => {
-                if self.save() {
+                if self.save(force) {
                     return self.close(false);
                 }
             }
@@ -99,92 +100,6 @@ impl Editor {
         Outcome::None
     }
 
-    /// Saves the buffer in view. Returns whether it saved.
-    fn save(&mut self) -> bool {
-        self.save_at(self.cur)
-    }
-
-    fn save_at(&mut self, i: usize) -> bool {
-        let Some(o) = self.open.get_mut(i) else {
-            return false;
-        };
-        if o.resolve.is_some() {
-            return self.save_resolved(i);
-        }
-        match o.buf.save() {
-            Ok(()) => {
-                o.conflict = false;
-                self.servers.lsp.saved(&o.real);
-                let name = o.buf.name.clone();
-                self.sidebar.add(&name);
-                self.saved = true;
-                true
-            }
-            Err(e) => {
-                self.notice = Some(format!("couldn't save {}: {e}", o.buf.name));
-                false
-            }
-        }
-    }
-
-    /// Saves every buffer with unsaved edits. Returns whether all saved.
-    fn save_all(&mut self) -> bool {
-        let dirty: Vec<String> = self
-            .open
-            .iter()
-            .filter(|o| o.dirty())
-            .map(|o| o.buf.name.clone())
-            .collect();
-        let mut ok = true;
-        // Saving a resolved file can close it, so each is found by name.
-        for name in dirty {
-            if let Some(i) = self.open.iter().position(|o| o.buf.name == name) {
-                ok &= self.save_at(i);
-            }
-        }
-        ok
-    }
-
-    /// Writes what's resolved in buffer `i`, then reads the file back. A file saving removed
-    /// closes, and a file edits were carried to that came out with conflicts opens.
-    fn save_resolved(&mut self, i: usize) -> bool {
-        let root = self.root.clone();
-        let Some(o) = self.open.get_mut(i) else {
-            return false;
-        };
-        let Some(r) = o.resolve.as_mut() else {
-            return false;
-        };
-        let saved = match r.save(&root) {
-            Ok(saved) => saved,
-            Err(e) => {
-                self.notice = Some(format!("couldn't save {}: {e}", o.buf.name));
-                return false;
-            }
-        };
-        self.saved = true;
-        o.conflict = false;
-        if saved.removed {
-            let name = o.buf.name.clone();
-            self.open.remove(i);
-            self.jumps.remove(&name);
-            self.cur = self.cur.min(self.open.len().saturating_sub(1));
-            self.sidebar.remove(&name);
-            if self.open.is_empty() {
-                self.in_sidebar = true;
-            }
-        } else if let Err(e) = o.buf.reload() {
-            self.notice = Some(format!("couldn't read {}: {e}", o.buf.name));
-        }
-        if let Some(to) = saved.clash {
-            match self.open(&to, 1) {
-                Ok(()) => self.notice = Some(format!("{to} has conflicts")),
-                Err(e) => self.notice = Some(format!("couldn't open {to}: {e}")),
-            }
-        }
-        true
-    }
-
     /// Opens `path`, from the current directory or whole.
     fn open_path(&mut self, path: &str) {
         self.push_jump();
@@ -194,34 +109,14 @@ impl Editor {
         }
     }
 
-    /// Saves the buffer in view to `path`, from the current directory or whole, which it's
-    /// then the file of.
-    fn save_as(&mut self, path: &str) {
-        let name = self.name_of(path);
-        let full = self.root.join(&name);
-        self.map_jumps();
-        let Some(o) = self.open.get_mut(self.cur) else {
-            return;
-        };
-        self.jumps.rename(&o.buf.name, &name);
-        o.buf.path = full;
-        o.buf.name = name;
-        o.buf.base = None;
-        o.base_asked = false;
-        o.marks = None;
-        o.colors = None;
-        self.save();
-    }
-
     /// `path`'s name in the root: from it when it's inside, else the whole path.
     pub(super) fn name_of(&self, path: &str) -> String {
         let cwd = std::env::current_dir().unwrap_or_else(|_| self.root.clone());
         crate::tui::workspace_name(&self.root, &cwd.join(path))
     }
 
-    /// Closes the buffer in view unless it has unsaved edits. With the last one closed, keys
-    /// go to the sidebar.
-    /// Closes the file in view; with `force`, over unsaved edits.
+    /// Closes the file in view; with `force`, over unsaved edits. With the last one closed,
+    /// keys go to the sidebar.
     fn close(&mut self, force: bool) -> Outcome {
         let Some(o) = self.open.get(self.cur) else {
             return Outcome::None;

@@ -154,7 +154,7 @@ impl Editor {
             ],
         };
         if conflict {
-            hints.splice(1..1, [(":reload", "reload", false), (":w", "save", false)]);
+            hints.splice(1..1, [(":reload", "reload", false), (":w!", "save", false)]);
         }
         hints
     }

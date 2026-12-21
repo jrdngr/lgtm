@@ -18,6 +18,7 @@ mod popup;
 mod problems;
 mod prompt;
 mod reveal;
+mod save;
 mod scratch;
 mod scroll;
 mod session;

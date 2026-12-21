@@ -9,6 +9,7 @@ use lgtm_core::fuzzy;
 pub const COMMANDS: &[(&[&str], &str)] = &[
     (&["e", "edit", "open", "o"], "open a file"),
     (&["w"], "save, or save as a path"),
+    (&["w!"], "save over changes on disk"),
     (&["wa"], "save all"),
     (&["heat"], "heat on the files"),
     (&["side"], "files on the other side"),

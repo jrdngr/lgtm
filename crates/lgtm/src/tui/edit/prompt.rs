@@ -17,6 +17,8 @@ pub enum Line {
     Matches {
         split: bool,
     },
+    /// Whether to write over the file the line holds: y, or anything else for no.
+    Overwrite,
     /// A new file's path from the root, starting at the sidebar's folder.
     New,
 }
@@ -87,7 +89,7 @@ impl Editor {
         match line {
             Line::Command => Some(&mut self.history.commands),
             Line::Search | Line::Matches { .. } => Some(&mut self.history.patterns),
-            Line::New => None,
+            Line::New | Line::Overwrite => None,
         }
     }
 
@@ -95,6 +97,17 @@ impl Editor {
         let Some(p) = self.prompt.as_mut() else {
             return Outcome::None;
         };
+        if p.line == Line::Overwrite {
+            let name = p.input.text().to_string();
+            self.prompt = None;
+            if key.code == KeyCode::Char('y') {
+                match self.scratch {
+                    true => self.write_note_to(&name),
+                    false => self.write_as(&name),
+                }
+            }
+            return Outcome::None;
+        }
         if std::mem::take(&mut p.register) {
             if let KeyCode::Char(c) = key.code
                 && let Some(text) = self.register(c)
@@ -138,7 +151,7 @@ impl Editor {
 
     /// Types `text` into the line at its cursor, all on one line.
     pub(super) fn type_in(&mut self, text: &str) {
-        let Some(p) = self.prompt.as_mut() else {
+        let Some(p) = self.prompt.as_mut().filter(|p| p.line != Line::Overwrite) else {
             return;
         };
         p.input.insert(&text.replace(['\n', '\r'], " "));
@@ -245,6 +258,7 @@ impl Editor {
                 }
             }
             Line::New => self.new_file(text.trim()),
+            Line::Overwrite => {}
         }
         Outcome::None
     }
@@ -283,7 +297,7 @@ impl Editor {
             Line::Matches { split } => {
                 let _ = self.keys.select_matches(&mut open.buf, &text, split);
             }
-            Line::Command | Line::New => {}
+            Line::Command | Line::New | Line::Overwrite => {}
         }
     }
 
@@ -296,6 +310,11 @@ impl Editor {
             Line::Matches { split: false } => "select: ",
             Line::Matches { split: true } => "split: ",
             Line::New => "new: ",
+            Line::Overwrite => {
+                let text = format!("Overwrite {}? y/n", p.input.text());
+                let end = text.chars().count();
+                return Some((text, end));
+            }
         };
         let cursor = start.chars().count() + p.input.cursor();
         Some((format!("{start}{}", p.input.text()), cursor))

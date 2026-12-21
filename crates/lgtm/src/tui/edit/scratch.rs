@@ -97,7 +97,7 @@ impl Editor {
         let (name, arg) = line.split_once(' ').unwrap_or((line, ""));
         let arg = arg.trim();
         match name {
-            "w" | "w!" if !arg.is_empty() => self.write_note(arg),
+            "w" | "w!" if !arg.is_empty() => self.write_note(arg, name == "w!"),
             "q" | "qa" | "q!" | "qa!" => return Some(Outcome::Quit),
             "w" | "w!" | "wa" | "wq" | "x" | "wq!" | "x!" | "wqa" | "xa" | "wqa!" | "xa!" => {
                 self.notice = Some("no file name".into())
@@ -112,10 +112,17 @@ impl Editor {
     }
 
     /// Writes the note to `path`, from the current directory or whole. The note stays as it
-    /// was, with no file.
-    fn write_note(&mut self, path: &str) {
+    /// was, with no file. Asks first when the file is there, unless `force`.
+    fn write_note(&mut self, path: &str, force: bool) {
         let name = self.name_of(path);
-        let full = self.root.join(&name);
+        match !force && self.root.join(&name).exists() {
+            true => self.ask_overwrite(&name),
+            false => self.write_note_to(&name),
+        }
+    }
+
+    pub(super) fn write_note_to(&mut self, name: &str) {
+        let full = self.root.join(name);
         let written = full
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
