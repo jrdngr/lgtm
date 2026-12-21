@@ -121,7 +121,7 @@ pub struct MarkRef<'a> {
     pub remap: Option<usize>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MatchConfig {
     pub window: usize,
     pub threshold: f64,

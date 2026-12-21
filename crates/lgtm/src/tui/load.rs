@@ -1,19 +1,20 @@
 //! Reads from the repo off the UI thread. Results come back as messages the event loop drains.
 
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 
 use lgtm_core::anchor::MatchConfig;
 use lgtm_core::config::{Config, ConfigTexts};
 use lgtm_core::jj::{Change, FileDiff, LogRow, Range, Version};
 use lgtm_core::repo::Repo;
 use lgtm_core::review::contents;
-use lgtm_core::review::file::{ReviewFile, Sides as Commits, Text};
+use lgtm_core::review::file::{ReviewFile, Sides as Commits};
 use tokio::runtime::Runtime;
 use tokio::task::JoinSet;
 
 use super::highlight::Sides;
+use super::seen::{Built, Input, Seen};
 
 /// What a review shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,7 +74,7 @@ pub enum Msg {
     Highlight {
         id: u64,
         file: usize,
-        sides: Sides,
+        sides: Arc<Sides>,
     },
     /// A jj operation landed, or git's refs or working copy changed: commits may have
     /// changed.
@@ -115,6 +116,7 @@ pub struct Loader {
     rt: Runtime,
     repo: Option<Arc<Repo>>,
     tx: Sender<Msg>,
+    seen: Arc<Mutex<Seen>>,
 }
 
 impl Loader {
@@ -127,6 +129,7 @@ impl Loader {
             rt,
             repo: repo.map(Arc::new),
             tx,
+            seen: Arc::default(),
         })
     }
 
@@ -300,7 +303,9 @@ impl Loader {
     }
 
     /// Loads `target`'s diff, then each file's highlighting, then every file's review state.
+    /// Files that are as they were at the last load aren't worked out again.
     pub fn review(&self, id: u64, target: Target) {
+        let seen = self.seen.clone();
         self.spawn(|repo, tx| async move {
             let cached = ConfigTexts::default();
             let result = async {
@@ -352,55 +357,36 @@ impl Loader {
             let mut tasks = JoinSet::new();
             for (file, (diff, (old, new))) in files.into_iter().zip(texts).enumerate() {
                 let tx = tx.clone();
-                let (config, commits) = (config.clone(), commits.clone());
-                tasks.spawn(async move {
-                    let built = tokio::task::spawn_blocking(move || {
-                        let highlight = !diff.binary && !diff.hunks.is_empty();
-                        let sides = highlight
-                            .then(|| Sides::of(&diff.path, old.as_deref(), new.as_deref()));
-                        fn text(t: &Option<String>) -> Text<'_> {
-                            Text {
-                                text: t.as_deref(),
-                                parsed: None,
-                            }
-                        }
-                        let skipped = config.skips(&diff.path);
-                        let review_file = ReviewFile::build(
-                            &commits,
-                            &diff,
-                            text(&old),
-                            text(&new),
-                            config.matching,
-                            skipped,
-                        );
-                        (sides, review_file)
-                    })
-                    .await;
-                    let (sides, review_file) = built.ok()?;
-                    if let Some(sides) = sides {
+                let input = Input {
+                    skipped: config.skips(&diff.path),
+                    diff,
+                    old,
+                    new,
+                    cfg: config.matching,
+                };
+                let (seen, commits) = (seen.clone(), commits.clone());
+                tasks.spawn_blocking(move || {
+                    let kept = seen.lock().unwrap().get(&input);
+                    let built = kept.unwrap_or_else(|| Arc::new(Built::of(input, &commits)));
+                    if let Some(sides) = built.sides.clone() {
                         let _ = tx.send(Msg::Highlight { id, file, sides });
                     }
-                    Some((file, review_file))
+                    (file, built)
                 });
             }
-            let mut built: Vec<Option<ReviewFile>> = Vec::new();
+            let mut built: Vec<(usize, Arc<Built>)> = Vec::new();
             while let Some(done) = tasks.join_next().await {
-                let Ok(Some((file, review_file))) = done else {
-                    return;
-                };
-                if built.len() <= file {
-                    built.resize_with(file + 1, || None);
-                }
-                built[file] = Some(review_file);
+                let Ok(done) = done else { return };
+                built.push(done);
             }
-            let files: Option<Vec<ReviewFile>> = built.into_iter().collect();
-            if let Some(files) = files {
-                let _ = tx.send(Msg::Built {
-                    id,
-                    files,
-                    cfg: config.matching,
-                });
-            }
+            built.sort_by_key(|(file, _)| *file);
+            let files = built.iter().map(|(_, b)| b.file(&commits)).collect();
+            seen.lock().unwrap().keep(built.into_iter().map(|(_, b)| b));
+            let _ = tx.send(Msg::Built {
+                id,
+                files,
+                cfg: config.matching,
+            });
         });
     }
 }

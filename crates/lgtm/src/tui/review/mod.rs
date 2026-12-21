@@ -26,6 +26,7 @@ pub(crate) mod wrap;
 use crate::tui::help::Group;
 use lgtm_tui_kit::cols;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use lgtm_core::diff::RowKind;
 use lgtm_core::jj::{Change, FileDiff};
@@ -84,7 +85,7 @@ pub struct Review {
     pub containing: lgtm_core::jj::Containing,
     changes: Vec<Change>,
     files: Vec<FileDiff>,
-    sides: Vec<Option<Sides>>,
+    sides: Vec<Option<Arc<Sides>>>,
     error: Option<String>,
     /// Folded files, by path, so they stay folded across reloads.
     folded: HashSet<String>,
@@ -349,7 +350,7 @@ impl Review {
         let spot = |l: Line| reload::Spot::of(&self.files, l);
         let at = self.current().map(spot);
         let anchor = self.anchor.map(spot);
-        let mut old_sides: HashMap<String, Sides> = self
+        let mut old_sides: HashMap<String, Arc<Sides>> = self
             .files
             .iter()
             .zip(std::mem::take(&mut self.sides))
@@ -396,7 +397,7 @@ impl Review {
         self.changes.iter().any(|c| c.working_copy)
     }
 
-    pub fn highlighted(&mut self, file: usize, sides: Sides) {
+    pub fn highlighted(&mut self, file: usize, sides: Arc<Sides>) {
         if let Some(slot) = self.sides.get_mut(file) {
             *slot = Some(sides);
         }

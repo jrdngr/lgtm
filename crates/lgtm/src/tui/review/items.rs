@@ -129,7 +129,7 @@ mod tests {
         });
         let mut r = Review::new(1, Target::Revset("@".into()));
         r.loaded(Ok((vec![], vec![f])));
-        r.highlighted(0, Sides::of("a.py", Some(src), Some(src)));
+        r.highlighted(0, Sides::of("a.py", Some(src), Some(src)).into());
         r
     }
 

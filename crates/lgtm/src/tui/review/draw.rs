@@ -336,7 +336,7 @@ impl Review {
                     part,
                 } => {
                     let rows = &self.files[file].hunks[hunk].rows;
-                    let sides = self.sides[file].as_ref();
+                    let sides = self.sides[file].as_deref();
                     let row = |i: Option<usize>| i.map(|i| &rows[i]);
                     let show = Show {
                         part,

@@ -20,6 +20,7 @@ mod notes;
 mod picker;
 mod resolve;
 pub mod review;
+mod seen;
 mod session;
 mod settings;
 mod side;
