@@ -59,6 +59,7 @@ impl Review {
                 KeyCode::Char('j') => Outcome::Revisions,
                 KeyCode::Char('n') => Outcome::Notes,
                 KeyCode::Char('a') => self.send_to_agent(),
+                KeyCode::Char('A') => self.send_comments(),
                 KeyCode::Char('f') => {
                     self.show_list = true;
                     self.set_in_list(true);

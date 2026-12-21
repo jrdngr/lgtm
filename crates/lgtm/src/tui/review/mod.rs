@@ -20,6 +20,7 @@ mod resolve;
 pub mod rows;
 mod search;
 mod select;
+mod send;
 #[cfg(test)]
 mod tests;
 mod threads;

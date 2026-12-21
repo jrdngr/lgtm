@@ -48,6 +48,7 @@ pub fn help_groups() -> Vec<Group> {
             &[
                 ("c", "comment on the selected lines"),
                 ("space a", "send the selected lines to an agent"),
+                ("space A", "send every open comment to an agent"),
                 ("C", "resolve, reopen"),
                 ("d", "delete"),
                 ("Enter", "edit"),
