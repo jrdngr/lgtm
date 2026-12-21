@@ -13,6 +13,7 @@ Usage:
   lgtm issues [-C <dir>]    Open the issues screen
   lgtm issues init          Start an issues folder here
   lgtm issues answer ...    Answer an issue's question (lgtm issues --help)
+  lgtm hooks                Add lgtm's hooks to Claude Code's settings
   lgtm agent <command>      Commands agents run (lgtm agent --help)
   lgtm -w [<name>] ...      Run in a jj workspace, picked when not named (or --workspace)
   lgtm -h, --help           Show this help

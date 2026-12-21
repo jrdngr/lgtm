@@ -26,6 +26,7 @@ fn main() {
     let code = match args.first().map(String::as_str) {
         Some("agent") => agent_cmd::run(args[1..].to_vec()),
         Some("review") => review(args[1..].to_vec()),
+        Some("hooks") if args.len() == 1 => register::run(),
         Some("issues") => issues(args[1..].to_vec()),
         Some("resolve") => match args.get(1) {
             Some(path) => tui::run(tui::Start::File(path.into(), 1), None),
