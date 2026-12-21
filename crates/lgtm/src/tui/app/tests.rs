@@ -18,7 +18,7 @@ struct Tui {
 }
 
 /// How long to wait for the loaders before a test fails.
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(10);
 
 impl Tui {
     /// The app in a jj repo whose working copy adds `files`.
@@ -173,4 +173,63 @@ fn question_mark_shows_the_keys_over_issues_but_types_into_a_new_ones_title() {
     t.press("<esc>nWhy?<ret>");
     assert!(t.screen().contains("Why?"));
     assert!(!t.screen().contains("list a folded status"));
+}
+
+#[test]
+fn the_notes_show_beside_the_editor_and_the_review_and_keep_their_text() {
+    let mut t = Tui::new(&[("a.txt", "one\n")]);
+    t.app.open_file("a.txt", 1);
+    t.press("<space>nitodo later<esc>");
+    let screen = t.screen();
+    assert!(
+        screen.contains("todo later") && screen.contains("one"),
+        "{screen}"
+    );
+    t.app.open(Target::Revset("@".into()));
+    t.wait("[ ] a.txt");
+    let screen = t.screen();
+    assert!(
+        screen.contains("todo later") && !screen.contains("REV"),
+        "{screen}"
+    );
+    t.press("<space>n");
+    let screen = t.screen();
+    assert!(
+        !screen.contains("todo later") && screen.contains("REV"),
+        "{screen}"
+    );
+    assert!(t.app.buffers.unsaved().is_empty());
+}
+
+#[test]
+fn a_revision_picked_in_the_drawer_opens_in_the_review_from_either_screen() {
+    let mut t = Tui::new(&[("a.txt", "one\n")]);
+    t.app.open_file("a.txt", 1);
+    t.press("<space>j");
+    t.wait("(no description set)");
+    t.press("<ret>");
+    t.wait("REV");
+    t.wait("a.txt");
+    t.press("<space>j");
+    t.wait("(no description set)");
+    t.press("?");
+    assert!(t.screen().contains("Revisions"), "{}", t.screen());
+    t.press("<esc><esc>");
+    assert!(!t.app.drawer.is_open());
+    assert_eq!(t.app.screen, Screen::Review);
+}
+
+#[test]
+fn a_comment_outlives_a_reload_and_c_z_brings_back_a_deleted_one() {
+    let mut t = Tui::new(&[("a.txt", "one\ntwo\n")]);
+    t.app.open(Target::Revset("@".into()));
+    t.wait("two");
+    t.press("jjcwhy two?<ret>");
+    assert!(t.screen().contains("why two?"), "{}", t.screen());
+    t.app.open(Target::Revset("@".into()));
+    t.wait("why two?");
+    t.press("]cd");
+    assert!(!t.screen().contains("why two?"), "{}", t.screen());
+    t.press("<C-z>");
+    assert!(t.screen().contains("why two?"), "{}", t.screen());
 }
