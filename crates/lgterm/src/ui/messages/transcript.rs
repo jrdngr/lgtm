@@ -118,6 +118,22 @@ impl Workspace {
             .border_b_1()
             .border_color(rgb(theme::ROW_RULE))
             .text_size(theme::ui(13.))
+            .when(self.messages_view.narrow(), |d| {
+                d.child(
+                    div()
+                        .id("conversations-back")
+                        .flex_none()
+                        .px(px(6.))
+                        .rounded(px(5.))
+                        .text_size(theme::ui(16.))
+                        .text_color(rgb(theme::ICON))
+                        .hover(|s| s.bg(rgb(theme::ROW_HOVER)))
+                        .child("‹")
+                        .on_click(cx.listener(|w, _, _, cx| {
+                            w.messages_back(cx);
+                        })),
+                )
+            })
             .children(space(c.spaces.0).map(|w| space_line(&w, true)))
             .when(c.spaces.0 != c.spaces.1, |d| {
                 d.child(arrow("↔"))
@@ -279,6 +295,7 @@ pub(super) fn run(run: &[&Message], who: &HashMap<TermId, Who>) -> AnyElement {
     let to = run[0].to;
     let cards = run.iter().map(|m| {
         div()
+            .id(("message", m.id))
             .flex()
             .items_start()
             .gap(px(16.))

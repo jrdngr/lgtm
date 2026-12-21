@@ -2,8 +2,8 @@
 //! columns, with `code` and URLs set apart.
 
 use gpui::{
-    AnyElement, FontWeight, IntoElement, ParentElement, SharedString, Styled, StyledText, TextRun,
-    div, font, px, rgb,
+    AnyElement, FontWeight, InteractiveText, IntoElement, ParentElement, SharedString, Styled,
+    StyledText, TextRun, div, font, px, rgb,
 };
 
 use crate::fonts;
@@ -77,56 +77,84 @@ fn split_row(line: &str) -> (String, String) {
     }
 }
 
-/// Text with `code` in the mono font and URLs in the link color.
-pub fn inline(text: &str, color: u32) -> StyledText {
-    let plain = font(fonts::ui());
-    let mono = font(fonts::mono());
-    let mut shown = String::new();
-    let mut runs = Vec::new();
-    let mut push = |s: &str, code: bool, link: bool| {
-        if s.is_empty() {
-            return;
+/// What a stretch of text is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Kind {
+    code: bool,
+    link: bool,
+}
+
+/// `text` cut into plain stretches, `code` without its backticks, and URLs without the
+/// punctuation that ends their sentence.
+fn spans(text: &str) -> Vec<(&str, Kind)> {
+    let mut out = vec![];
+    for (i, part) in text.split('`').enumerate() {
+        let code = i % 2 == 1;
+        let mut rest = part;
+        while let Some((from, to)) = url_in(rest) {
+            out.push((&rest[..from], Kind { code, link: false }));
+            out.push((&rest[from..to], Kind { code, link: true }));
+            rest = &rest[to..];
         }
+        out.push((rest, Kind { code, link: false }));
+    }
+    out.retain(|(s, _)| !s.is_empty());
+    out
+}
+
+/// Where the first URL in `text` starts and ends.
+fn url_in(text: &str) -> Option<(usize, usize)> {
+    let from = [text.find("http://"), text.find("https://")]
+        .into_iter()
+        .flatten()
+        .min()?;
+    let url = &text[from..];
+    let end = url
+        .find(|c: char| c.is_whitespace() || ",)\"'<>".contains(c))
+        .unwrap_or(url.len());
+    let url = url[..end].trim_end_matches(['.', ';', ':', '!', '?']);
+    Some((from, from + url.len()))
+}
+
+/// Text with `code` in the mono font, and URLs that open on a click.
+pub fn inline(text: &str, color: u32) -> AnyElement {
+    let mut shown = String::new();
+    let mut runs = vec![];
+    let mut links = vec![];
+    let mut urls = vec![];
+    for (s, kind) in spans(text) {
+        let from = shown.len();
         shown.push_str(s);
+        if kind.link {
+            links.push(from..shown.len());
+            urls.push(s.to_owned());
+        }
         runs.push(TextRun {
             len: s.len(),
-            font: if code { mono.clone() } else { plain.clone() },
-            color: rgb(if code {
-                theme::CODE
-            } else if link {
-                theme::FOCUS
+            font: font(if kind.code {
+                fonts::mono()
             } else {
-                color
+                fonts::ui()
+            }),
+            color: rgb(match kind {
+                Kind { link: true, .. } => theme::FOCUS,
+                Kind { code: true, .. } => theme::CODE,
+                _ => color,
             })
             .into(),
             background_color: None,
             underline: None,
             strikethrough: None,
         });
-    };
-    for (i, part) in text.split('`').enumerate() {
-        if i % 2 == 1 {
-            push(part, true, false);
-            continue;
-        }
-        let mut rest = part;
-        while let Some(at) = rest.find("http") {
-            let tail = &rest[at..];
-            if !(tail.starts_with("http://") || tail.starts_with("https://")) {
-                push(&rest[..at + 4], false, false);
-                rest = &rest[at + 4..];
-                continue;
-            }
-            push(&rest[..at], false, false);
-            let end = tail
-                .find(|c: char| c.is_whitespace() || c == ',' || c == ')')
-                .unwrap_or(tail.len());
-            push(&tail[..end], false, true);
-            rest = &tail[end..];
-        }
-        push(rest, false, false);
     }
-    StyledText::new(shown).with_runs(runs)
+    let id = SharedString::from(shown.clone());
+    let styled = StyledText::new(shown).with_runs(runs);
+    if links.is_empty() {
+        return styled.into_any_element();
+    }
+    InteractiveText::new(id, styled)
+        .on_click(links, move |i, _, cx| cx.open_url(&urls[i]))
+        .into_any_element()
 }
 
 /// The blocks of `text`, stacked.
@@ -238,5 +266,27 @@ mod tests {
             blocks("Note:\nthis follows."),
             [Block::Para("Note: this follows.".into())]
         );
+    }
+
+    #[test]
+    fn urls_are_links_without_the_punctuation_around_them() {
+        let links = |text| -> Vec<&str> {
+            spans(text)
+                .into_iter()
+                .filter(|(_, k)| k.link)
+                .map(|(s, _)| s)
+                .collect()
+        };
+        assert_eq!(
+            links("See https://a.dev/x?q=1. Or (http://b.dev/y), or `https://c.dev`; http only."),
+            ["https://a.dev/x?q=1", "http://b.dev/y", "https://c.dev"]
+        );
+    }
+
+    #[test]
+    fn no_text_is_lost_between_spans() {
+        let text = "a `b` https://c.dev/d. e";
+        let all: String = spans(text).iter().map(|(s, _)| *s).collect();
+        assert_eq!(all, text.replace('`', ""));
     }
 }

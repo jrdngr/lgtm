@@ -38,6 +38,7 @@ mod settings_view;
 mod sidebar;
 mod space_drag;
 mod tab_drag;
+mod tab_strip;
 mod terms;
 mod tip;
 mod toasts;
@@ -100,6 +101,7 @@ pub struct Workspace {
     settings: Settings,
     messages_focus: FocusHandle,
     messages_view: messages::View,
+    strips: tab_strip::Strips,
     /// Has the keyboard while an empty slot is focused.
     root_focus: FocusHandle,
     /// The terminal last given focus, told when it loses it.
@@ -155,6 +157,7 @@ impl Workspace {
             settings,
             messages_focus: cx.focus_handle(),
             messages_view: Default::default(),
+            strips: Default::default(),
             root_focus: cx.focus_handle(),
             focused: None,
             held: Held::None,

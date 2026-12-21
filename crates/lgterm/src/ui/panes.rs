@@ -3,9 +3,9 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement, StatefulInteractiveElement, StyleRefinement, Styled, Window,
-    div, px, rgb, rgba,
+    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, px, rgb, rgba,
 };
 
 use super::branch::{Kid, Owner};
@@ -376,6 +376,11 @@ impl Workspace {
                 div()
                     .size_full()
                     .track_focus(&self.messages_focus)
+                    .on_key_down(cx.listener(|w, ev: &KeyDownEvent, _, cx| {
+                        if ev.keystroke.key == "escape" && w.messages_back(cx) {
+                            cx.stop_propagation();
+                        }
+                    }))
                     .child(self.render_messages(cx))
                     .into_any_element(),
             ),
@@ -540,16 +545,17 @@ impl Workspace {
                     .child(
                         div()
                             .id(("tabs", split_id.0))
-                            .flex_1()
                             .min_w_0()
                             .h_full()
                             .flex()
                             .items_center()
                             .gap(px(3.))
                             .overflow_x_scroll()
-                            .children(tabs)
-                            .child(plus),
+                            .track_scroll(&self.strips.scroll(split))
+                            .children(tabs),
                     )
+                    .child(plus)
+                    .child(div().flex_1())
                     .child(grip(split_id, whole, whole_label))
                     .when_some(fold_to, |d, to| d.child(fold_button(split_id, to, cx)))
                     .child(expand::button(

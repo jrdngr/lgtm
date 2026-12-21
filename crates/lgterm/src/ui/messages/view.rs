@@ -2,11 +2,12 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled, div, px, rgb,
+    AnyElement, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, canvas, div, px, rgb,
 };
 
 use super::convo::{self, Convo, Pair, Spaces};
@@ -21,6 +22,9 @@ pub struct View {
     pub(super) spaces: Option<Spaces>,
     pub(super) pair: Option<Pair>,
     pub(super) menu: bool,
+    /// A conversation is open, which covers the list when there's no room for both.
+    open: bool,
+    width: Rc<Cell<f32>>,
     scroll: ScrollHandle,
     /// The conversation, pair and message count shown last; the view goes to the end
     /// when they change.
@@ -33,9 +37,27 @@ impl Default for View {
             spaces: None,
             pair: None,
             menu: false,
+            open: false,
+            width: Rc::new(Cell::new(f32::MAX)),
             scroll: ScrollHandle::new(),
             last: Cell::new(None),
         }
+    }
+}
+
+/// The conversations' width beside an open one.
+const LIST: f32 = 240.;
+/// The least room an open conversation gets beside the list.
+const TRANSCRIPT: f32 = 320.;
+
+fn narrow(width: f32) -> bool {
+    width < LIST + TRANSCRIPT
+}
+
+impl View {
+    /// Whether the tab has room for only one of the list and a conversation.
+    pub(super) fn narrow(&self) -> bool {
+        narrow(self.width.get())
     }
 }
 
@@ -103,6 +125,40 @@ impl Workspace {
         }
     }
 
+    /// Closes the agent menu, or goes from the conversation back to the list it covers. Returns
+    /// whether there was either.
+    pub(in crate::ui) fn messages_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let v = &mut self.messages_view;
+        if v.menu {
+            v.menu = false;
+        } else if v.open && v.narrow() {
+            v.open = false;
+        } else {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// Records the tab's width, and draws again when that changes what there's room for.
+    fn messages_width(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let width = self.messages_view.width.clone();
+        let this = cx.entity().downgrade();
+        canvas(
+            move |bounds, _, cx| {
+                let now = bounds.size.width.as_f32();
+                if narrow(width.replace(now)) != narrow(now) {
+                    cx.defer(move |cx| {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
     pub(in crate::ui) fn render_messages(&self, cx: &mut Context<Self>) -> AnyElement {
         let messages = &self.agents.messages;
         // Each terminal as its newest message saw it.
@@ -129,6 +185,15 @@ impl Workspace {
             .filter(|(_, m)| convo::spaces_of(m, &space) == c.spaces)
             .filter(|(_, m)| pair.is_none_or(|p| convo::pair_of(m) == p))
             .collect();
+        let alone = v.narrow();
+        if alone && !v.open {
+            return div()
+                .relative()
+                .size_full()
+                .child(self.messages_width(cx))
+                .child(self.convo_list(&convos, None, &who, cx).size_full())
+                .into_any_element();
+        }
         let key = Some((c.spaces, pair, shown.len()));
         if v.last.replace(key) != key {
             v.scroll.scroll_to_bottom();
@@ -157,7 +222,16 @@ impl Workspace {
             .size_full()
             .flex()
             .font_weight(FontWeight::NORMAL)
-            .child(self.convo_list(&convos, c.spaces, &who, cx))
+            .child(self.messages_width(cx))
+            .when(!alone, |d| {
+                d.child(
+                    self.convo_list(&convos, Some(c.spaces), &who, cx)
+                        .w(px(LIST))
+                        .flex_none()
+                        .h_full()
+                        .border_r_1(),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -195,21 +269,17 @@ impl Workspace {
     fn convo_list(
         &self,
         convos: &[Convo],
-        picked: Spaces,
+        picked: Option<Spaces>,
         who: &HashMap<TermId, Who>,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> Stateful<Div> {
         let space = |id: u64| who.values().find(|w| w.space == id).cloned();
         div()
             .id("conversations")
-            .w(px(240.))
-            .flex_none()
-            .h_full()
             .overflow_y_scroll()
-            .border_r_1()
             .border_color(rgb(theme::ROW_RULE))
             .children(convos.iter().enumerate().map(|(i, c)| {
-                let on = c.spaces == picked;
+                let on = Some(c.spaces) == picked;
                 let bold = c.unread > 0;
                 let spaces = c.spaces;
                 div()
@@ -242,6 +312,7 @@ impl Workspace {
                         v.spaces = Some(spaces);
                         v.pair = None;
                         v.menu = false;
+                        v.open = true;
                         cx.notify();
                     }))
             }))
