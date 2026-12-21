@@ -3328,6 +3328,7 @@ dependencies = [
  "lgtm-core",
  "pulldown-cmark",
  "ratatui",
+ "unicode-width",
 ]
 
 [[package]]

@@ -11,12 +11,13 @@ use ratatui::layout::Position;
 
 use super::draw::{CODE_X, NUM};
 use super::rows::Line;
-use super::wrap::{code_parts, cols};
+use super::wrap::code_parts;
 use super::{Outcome, Review};
 use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::keys::{Action, Keys, Mode, View};
 use crate::edit::motion;
 use crate::edit::ops::Register;
+use lgtm_tui_kit::cols;
 
 pub struct Selecting {
     pub buf: Buffer,
@@ -163,7 +164,7 @@ impl Review {
             .text
             .chars_at(start)
             .take(b.sel.head - start)
-            .map(cols)
+            .map(cols::of)
             .sum();
         self.cursor = line;
         if self.wrap {
@@ -202,7 +203,7 @@ impl Review {
         let mut col = 0;
         let mut pos = from;
         for ch in b.text.chars_at(from).take(end - from) {
-            col += cols(ch);
+            col += cols::of(ch);
             if col > want {
                 break;
             }

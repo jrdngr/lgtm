@@ -2,6 +2,7 @@
 //! of the repo that hold some text. Typing narrows the list. Files git ignores are left out
 //! until `A-i` takes them in. On a wide screen the picked file shows beside the list.
 
+use lgtm_tui_kit::cols;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -367,7 +368,7 @@ impl Finder {
         let name_w = self
             .items
             .iter()
-            .map(|it| name_of(&it.path).chars().count() + if it.dirty { 2 } else { 0 })
+            .map(|it| cols::text(name_of(&it.path)) + if it.dirty { 2 } else { 0 })
             .max()
             .unwrap_or(0)
             .clamp(14, 30) as u16;

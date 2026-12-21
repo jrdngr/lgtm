@@ -1,6 +1,7 @@
 //! Runs wrapped at word breaks to fit a width.
 
 use super::render::Run;
+use crate::cols;
 
 /// `runs` as lines of at most `avail` columns. Words wider than a line are cut across lines.
 pub fn wrap(runs: impl Iterator<Item = Run>, avail: usize) -> Vec<Vec<Run>> {
@@ -32,8 +33,13 @@ pub fn wrap_tagged<T: Clone>(
             }
             while used + run.width() > avail {
                 let take = avail - used;
-                let head: String = run.text.chars().take(take).collect();
-                run.text = run.text.chars().skip(take).collect();
+                let mut cut = cols::fit(&run.text, take).len();
+                if cut == 0 && used == 0 {
+                    // Not even one char fits a line: it goes on one anyway.
+                    cut = run.text.chars().next().map_or(0, char::len_utf8);
+                }
+                let rest = run.text.split_off(cut);
+                let head = std::mem::replace(&mut run.text, rest);
                 line.push((
                     Run {
                         text: head,

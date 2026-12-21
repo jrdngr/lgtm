@@ -1,5 +1,6 @@
 //! Markdown laid out as styled screen lines.
 
+use crate::cols;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Color, Modifier, Style};
 
@@ -26,7 +27,7 @@ impl Run {
     }
 
     pub fn width(&self) -> usize {
-        self.text.chars().count()
+        cols::text(&self.text)
     }
 }
 
@@ -430,8 +431,8 @@ impl Renderer {
             let mut runs = vec![Run::new(" ", theme::fg(FG).bg(PANEL))];
             let mut used = 0;
             for (piece, color) in highlight::runs(line, segs) {
-                let piece: String = piece.chars().take(avail - used).collect();
-                used += piece.chars().count();
+                let piece = cols::fit(&piece, avail - used).to_string();
+                used += cols::text(&piece);
                 runs.push(Run::new(piece, theme::fg(color).bg(PANEL)));
             }
             self.emit(runs, code.src + i, Some(PANEL));
@@ -468,7 +469,7 @@ impl Renderer {
             .iter()
             .map(|c| match c {
                 Container::Quote => 2,
-                Container::Item { marker, .. } => marker.chars().count(),
+                Container::Item { marker, .. } => cols::text(marker),
             })
             .sum()
     }
@@ -485,7 +486,7 @@ impl Renderer {
                     let text = if shown {
                         marker.clone()
                     } else {
-                        " ".repeat(marker.chars().count())
+                        " ".repeat(cols::text(marker))
                     };
                     let color = if marker.starts_with('☑') {
                         GREEN

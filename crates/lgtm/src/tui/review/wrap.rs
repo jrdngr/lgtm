@@ -2,10 +2,7 @@
 
 use std::ops::Range;
 
-/// Columns a char of code takes: a tab four, anything else one.
-pub fn cols(c: char) -> usize {
-    if c == '\t' { 4 } else { 1 }
-}
+use lgtm_tui_kit::cols;
 
 /// A code line's screen lines when wrapped to `width` columns, as ranges of its chars. Each
 /// breaks after its last space that fits, or where the line runs out of room. An empty text
@@ -17,8 +14,8 @@ pub fn code_parts(text: &str, width: usize) -> Vec<Range<usize>> {
     let mut start = 0;
     while start < chars.len() {
         let (mut end, mut used, mut space) = (start, 0, None);
-        while end < chars.len() && used + cols(chars[end]) <= width {
-            used += cols(chars[end]);
+        while end < chars.len() && used + cols::of(chars[end]) <= width {
+            used += cols::of(chars[end]);
             if chars[end] == ' ' {
                 space = Some(end + 1);
             }
@@ -47,25 +44,29 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
     for para in text.split('\n') {
         let mut line = String::new();
         let mut len = 0;
-        for word in para.split(' ') {
-            let mut word: Vec<char> = word.chars().collect();
+        for mut word in para.split(' ') {
             let gap = usize::from(len > 0);
-            if len + gap + word.len() > width && len > 0 {
+            if len + gap + cols::text(word) > width && len > 0 {
                 out.push(std::mem::take(&mut line));
                 len = 0;
             } else if gap == 1 {
                 line.push(' ');
                 len += 1;
             }
-            while word.len() > width - len {
-                let rest = word.split_off(width - len);
-                line.extend(word);
+            while cols::text(word) > width - len {
+                let mut cut = cols::fit(word, width - len).len();
+                if cut == 0 && len == 0 {
+                    // Not even one char fits a line: it goes on one anyway.
+                    cut = word.chars().next().map_or(0, char::len_utf8);
+                }
+                let (head, rest) = word.split_at(cut);
+                line.push_str(head);
                 out.push(std::mem::take(&mut line));
                 len = 0;
                 word = rest;
             }
-            len += word.len();
-            line.extend(word);
+            len += cols::text(word);
+            line.push_str(word);
         }
         out.push(line);
     }
@@ -93,5 +94,6 @@ mod tests {
         assert_eq!(wrap("a\n\nb", 5), ["a", "", "b"]);
         assert_eq!(wrap("", 5), [""]);
         assert_eq!(wrap("ab cdefgh", 4), ["ab", "cdef", "gh"]);
+        assert_eq!(wrap("a 日本語", 5), ["a", "日本", "語"]);
     }
 }

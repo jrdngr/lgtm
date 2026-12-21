@@ -2,6 +2,7 @@
 
 use lgtm_core::diff::{Row, RowKind};
 use lgtm_core::jj::FileDiff;
+use lgtm_tui_kit::cols;
 use std::ops::Range;
 
 use ratatui::layout::Rect;
@@ -9,10 +10,11 @@ use ratatui::style::Color;
 
 use super::marks::State;
 use super::rows::{Line, NoteKey};
-use super::wrap::{self, code_parts};
+use super::wrap::code_parts;
 use super::{LIST_MIN, Review, list, tree};
+use crate::tui::edit::draw::char_colors;
 use crate::tui::flow::Piece;
-use crate::tui::highlight::{self, Sides};
+use crate::tui::highlight::Sides;
 use crate::tui::load::Target;
 use crate::tui::paint::Canvas;
 use crate::tui::theme::{
@@ -482,7 +484,8 @@ impl Review {
                         let line = lines[part - 1].as_str();
                         c.put(x0 + 2, y, line, theme::fg(FG).bg(BG));
                         if part - 1 == at_line {
-                            let under = line.chars().nth(at_col).unwrap_or(' ');
+                            let before = cols::fit(line, at_col).len();
+                            let under = line[before..].chars().next().unwrap_or(' ');
                             let x = x0 + 2 + at_col as u16;
                             c.put(x, y, &under.to_string(), theme::fg(BG).bg(FG));
                         }
@@ -558,10 +561,7 @@ fn code(c: &mut Canvas, x: u16, y: u16, sides: Option<&Sides>, r: &Row, bg: Colo
         RowKind::Removed => s.old.get(r.old_line? as usize - 1),
         _ => s.new.get(r.new_line? as usize - 1),
     });
-    let colors: Vec<Color> = highlight::runs(&r.text, segs.map_or(&[], Vec::as_slice))
-        .into_iter()
-        .flat_map(|(text, color)| text.chars().map(move |_| color).collect::<Vec<_>>())
-        .collect();
+    let colors = char_colors(&r.text, segs.map_or(&[][..], Vec::as_slice));
     let chars: Vec<char> = r.text.chars().collect();
     let span = match show.wrap {
         Some(w) => code_parts(&r.text, w)
@@ -571,7 +571,7 @@ fn code(c: &mut Canvas, x: u16, y: u16, sides: Option<&Sides>, r: &Row, bg: Colo
         None => 0..chars.len(),
     };
     // Columns before the span, and the first one on screen.
-    let start: usize = chars[..span.start].iter().map(|&c| wrap::cols(c)).sum();
+    let start: usize = chars[..span.start].iter().map(|&c| cols::of(c)).sum();
     let first = start + if show.wrap.is_some() { 0 } else { show.left };
     let (range, head) = show.chars.clone().unwrap_or_default();
     let mut col = start;
@@ -583,7 +583,7 @@ fn code(c: &mut Canvas, x: u16, y: u16, sides: Option<&Sides>, r: &Row, bg: Colo
             _ if head == Some(k) => ' ',
             _ => break,
         };
-        let fg = colors.get(col).copied().unwrap_or(FG);
+        let fg = colors.get(i).copied().unwrap_or(FG);
         let style = if head == Some(k) {
             theme::fg(BG).bg(FG)
         } else if range.contains(&k) {
@@ -591,17 +591,17 @@ fn code(c: &mut Canvas, x: u16, y: u16, sides: Option<&Sides>, r: &Row, bg: Colo
         } else {
             theme::fg(fg).bg(bg)
         };
-        let glyph = if ch == '\t' {
-            " ".to_string()
+        let end = col + cols::of(ch);
+        let at = |n: usize| u16::try_from(n.checked_sub(first)?).ok();
+        if let Some(dx) = at(col).filter(|_| ch != '\t') {
+            c.put(x.saturating_add(dx), y, ch.encode_utf8(&mut [0; 4]), style);
         } else {
-            ch.to_string()
-        };
-        for n in col..col + wrap::cols(ch) {
-            if let Some(dx) = n.checked_sub(first).and_then(|d| u16::try_from(d).ok()) {
-                c.put(x.saturating_add(dx), y, &glyph, style);
+            // A tab, or a wide char the view's left edge cuts.
+            for dx in (col..end).filter_map(at) {
+                c.put(x.saturating_add(dx), y, " ", style);
             }
         }
-        col += wrap::cols(ch);
+        col = end;
     }
 }
 

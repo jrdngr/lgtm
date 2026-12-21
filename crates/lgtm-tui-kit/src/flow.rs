@@ -2,6 +2,7 @@
 
 use ratatui::style::Style;
 
+use crate::cols;
 use crate::paint::Canvas;
 
 /// Text that stays together on a row, in one or more styles, and the columns before it when
@@ -27,10 +28,7 @@ impl Piece {
     }
 
     fn width(&self) -> u16 {
-        self.spans
-            .iter()
-            .map(|(t, _)| t.chars().count() as u16)
-            .sum()
+        self.spans.iter().map(|(t, _)| cols::text(t) as u16).sum()
     }
 }
 

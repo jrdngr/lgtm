@@ -1,6 +1,7 @@
 //! Boxes over the text at the cursor: a hover's text, the completion menu with the picked
 //! item's docs, and the code actions.
 
+use lgtm_tui_kit::cols;
 use lgtm_tui_kit::markdown::{self, Line};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
@@ -156,7 +157,7 @@ impl Editor {
         let shown: Vec<usize> = (m.top..m.shown.len()).take(ROWS).collect();
         let label_w = shown
             .iter()
-            .map(|&n| m.item(n).label.chars().count())
+            .map(|&n| cols::text(&m.item(n).label))
             .max()
             .unwrap_or(0)
             .min(LABEL_WIDTH);
@@ -175,7 +176,7 @@ impl Editor {
             let ly = y + 1 + row as u16;
             let bg = if m.sel == Some(n) { SEL } else { PANEL };
             c.fill(x + 1, ly, w - 2, bg);
-            let label: String = it.label.chars().take(label_w).collect();
+            let label: String = cols::fit(&it.label, label_w).to_string();
             c.put(x + 2, ly, &label, theme::fg(FG).bg(bg));
             let kx = x + 2 + label_w as u16 + 1;
             c.put(kx, ly, it.kind, theme::fg(kind_color(it.kind)).bg(bg));
@@ -193,7 +194,7 @@ impl Editor {
         let shown: Vec<usize> = (top..a.items.len()).take(ROWS).collect();
         let title_w = shown
             .iter()
-            .map(|&n| a.items[n].title.chars().count())
+            .map(|&n| cols::text(&a.items[n].title))
             .max()
             .unwrap_or(0)
             .min(HOVER_WIDTH as usize - 8);
@@ -208,7 +209,7 @@ impl Editor {
             if n < 9 {
                 c.put(x + 2, ly, &(n + 1).to_string(), theme::fg(MUTED).bg(bg));
             }
-            let title: String = a.items[n].title.chars().take(title_w).collect();
+            let title: String = cols::fit(&a.items[n].title, title_w).to_string();
             c.put(x + 4, ly, &title, theme::fg(FG).bg(bg));
         }
     }

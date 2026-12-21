@@ -89,3 +89,32 @@ fn saving_in_the_editor_writes_the_picks_and_leaves_nothing_unsaved() {
     );
     assert!(e.unsaved().is_empty());
 }
+
+#[test]
+fn long_lines_wrap_and_the_cursors_line_stays_in_view_under_them() {
+    let long = "word ".repeat(30);
+    let text = TEXT.replace("top\n", &format!("{long}\n{long}\n"));
+    let mut r = Resolver::new("f", &text);
+    let area = ratatui::layout::Rect::new(0, 0, 47, 10);
+    let draw = |r: &mut Resolver| {
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        r.draw(&mut crate::tui::paint::Canvas::new(&mut buf, area), area);
+        (0..area.height)
+            .map(|y| {
+                let row: String = (0..area.width).map(|x| buf[(x, y)].symbol()).collect();
+                row.trim_end().to_string()
+            })
+            .collect::<Vec<_>>()
+    };
+    // 40 columns of code hold 8 words, so each line takes 4 rows.
+    let rows = draw(&mut r);
+    assert!(rows[0].starts_with("    1  word"));
+    assert!(rows[3].trim_start().starts_with("word"));
+    assert!(rows[4].starts_with("    2  word"), "{rows:?}");
+    press(&mut r, "jjjj");
+    let cursor = r.cursor;
+    let rows = draw(&mut r);
+    assert_eq!(r.cursor, cursor);
+    assert!(rows.iter().any(|l| l.ends_with('l')), "{rows:?}");
+    assert!(!rows[0].contains("1  word"), "{rows:?}");
+}

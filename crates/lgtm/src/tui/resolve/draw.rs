@@ -3,13 +3,15 @@
 
 use lgtm_core::resolve::{Fate, Label, PartView, SideView};
 use lgtm_core::syntax::{self, Segment};
+use lgtm_tui_kit::cols;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::Resolver;
 use super::layout::{self, Row, Slot};
 use crate::edit::keys::Mode;
-use crate::tui::edit::draw::{char_colors, draw_line};
+use crate::edit::wrap::{TAB, place, row_starts, wrap_starts};
+use crate::tui::edit::draw::{char_colors, draw_wrapped};
 use crate::tui::flow::{self, Piece};
 use crate::tui::keybar::Hint;
 use crate::tui::paint::Canvas;
@@ -141,20 +143,6 @@ impl Resolver {
             }
         }
         let height = body.height as usize;
-        let extra = match self.rows.first() {
-            Some(Row::FileBar) => self.file_bar_rows(body) as usize - 1,
-            _ => 0,
-        };
-        if self.cursor < self.top {
-            self.top = self.cursor;
-        } else if height > 0 && self.cursor >= self.top + height {
-            self.top = self.cursor + 1 - height;
-        }
-        // The file bar's extra rows push the rows under it down while it shows.
-        if self.top == 0 && extra > 0 && self.cursor + extra >= height {
-            self.top = 1;
-        }
-        self.top = self.top.min(self.rows.len().saturating_sub(1));
         let last_line = self.rows.iter().filter_map(|r| match r {
             Row::Text { line, .. }
             | Row::Code {
@@ -163,6 +151,18 @@ impl Resolver {
             _ => None,
         });
         let num_w = last_line.max().unwrap_or(1).to_string().len().max(3) as u16;
+        let code_w = body.width.saturating_sub(num_w + 4) as usize;
+        self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
+        self.top = self.top.min(self.cursor);
+        // The rows from the cursor's up that fit over the bottom edge.
+        let mut used = 0;
+        for i in (self.top..=self.cursor).rev() {
+            used += self.rows.get(i).map_or(1, |r| self.tall(r, body, code_w));
+            if used > height && i < self.cursor {
+                self.top = i + 1;
+                break;
+            }
+        }
         let rows: Vec<Row> = self
             .rows
             .iter()
@@ -176,13 +176,22 @@ impl Resolver {
                 break;
             }
             let at = self.top + i == self.cursor;
-            y += match row {
-                Row::FileBar => self.draw_file_bar(c, body, y, at),
-                _ => {
-                    self.draw_row(c, body, y, row, at, num_w);
-                    1
+            match row {
+                Row::FileBar => {
+                    self.draw_file_bar(c, body, y, at);
                 }
-            };
+                _ => self.draw_row(c, body, y, row, at, num_w),
+            }
+            y = y.saturating_add(self.tall(row, body, code_w) as u16);
+        }
+    }
+
+    /// The screen rows `row` takes, its code wrapped at `code_w` columns.
+    fn tall(&self, row: &Row, body: Rect, code_w: usize) -> usize {
+        match row {
+            Row::FileBar => self.file_bar_rows(body) as usize,
+            Row::Text { text, .. } | Row::Code { text, .. } => wrap_starts(text, code_w).len(),
+            _ => 1,
         }
     }
 
@@ -277,7 +286,15 @@ impl Resolver {
                 slot,
                 ..
             } => {
-                c.put(body.x + 1, y, "▎", theme::fg(self.bar(*conflict)).bg(BG));
+                let width = body.right().saturating_sub(code_x) as usize;
+                for part in 0..wrap_starts(text, width).len() as u16 {
+                    c.put(
+                        body.x + 1,
+                        y + part,
+                        "▎",
+                        theme::fg(self.bar(*conflict)).bg(BG),
+                    );
+                }
                 if let Some(line) = line {
                     let n = format!("{line:>w$}", w = num_w as usize);
                     c.put(
@@ -296,9 +313,8 @@ impl Resolver {
                         Row::Code { n, .. } => *n,
                         _ => 0,
                     };
-                    let width = body.right().saturating_sub(code_x) as usize;
-                    let segs = vec![];
-                    draw_line(c, &e.buf, self.keys.mode, n, &segs, code_x, y, 0, width);
+                    let starts = row_starts(&e.buf, n, width);
+                    draw_wrapped(c, &e.buf, self.keys.mode, n, &[], code_x, y, width, &starts);
                     return;
                 }
                 let gone = if self.view.removing {
@@ -425,7 +441,8 @@ fn label_piece(l: &Label, bg: Color, dim: bool) -> Piece {
     )
 }
 
-/// A line of code from `x`, in its colors with tinted runs, and the cursor on its first char.
+/// A line of code from `x`, wrapped before `right`, in its colors with tinted runs, and the
+/// cursor on its first char.
 fn draw_code(
     c: &mut Canvas,
     (x, y, right): (u16, u16, u16),
@@ -436,12 +453,10 @@ fn draw_code(
     over: Style,
 ) {
     let colors = char_colors(text, segs);
-    let mut col = x;
     let width = right.saturating_sub(x) as usize;
+    let starts = wrap_starts(text, width);
+    let mut col = 0;
     for (i, ch) in text.chars().enumerate() {
-        if (col - x) as usize >= width {
-            break;
-        }
         let tinted = tints
             .iter()
             .any(|&(a, b)| (a as usize) <= i && i < b as usize);
@@ -450,12 +465,16 @@ fn draw_code(
         if cursor && i == 0 {
             style = theme::fg(BG).bg(FG);
         }
-        let s = if ch == '\t' {
-            "    ".to_string()
-        } else {
-            ch.to_string()
+        let s = match ch {
+            '\t' => " ".repeat(TAB),
+            ch => ch.to_string(),
         };
-        col = c.put(col, y, &s, style);
+        // Spaces hang past the edge.
+        let (row, at) = place(&starts, col);
+        if at < width {
+            c.put(x + at as u16, y + row as u16, &s, style);
+        }
+        col += cols::of(ch);
     }
     if cursor && text.is_empty() {
         c.put(x, y, " ", theme::fg(BG).bg(FG));

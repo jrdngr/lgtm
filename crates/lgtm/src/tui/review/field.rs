@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use lgtm_tui_kit::cols;
 use lgtm_tui_kit::input::{Edit, Input};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -61,7 +62,12 @@ impl Field {
             .iter()
             .rposition(|l| l.start <= self.input.cursor())
             .unwrap_or(0);
-        (line, self.input.cursor() - lines[line].start)
+        let before = self.chars(lines[line].start..self.input.cursor());
+        (line, cols::text(&before))
+    }
+
+    fn chars(&self, r: Range<usize>) -> String {
+        self.text().chars().skip(r.start).take(r.len()).collect()
     }
 
     /// Puts the cursor on screen line `line` at column `col`, or at the line's end.
@@ -71,7 +77,8 @@ impl Field {
             self.input.go(usize::MAX);
             return;
         };
-        let mut at = (l.start + col).min(l.end);
+        let line_text = self.chars(l.clone());
+        let mut at = l.start + cols::fit(&line_text, col).chars().count();
         // The end of a line that wraps is the start of the next one.
         if at == l.end && at > l.start && lines.get(line + 1).is_some_and(|n| n.start == l.end) {
             at -= 1;

@@ -9,3 +9,4 @@ license = "MIT"
 lgtm-core = { path = "../lgtm-core" }
 pulldown-cmark = { version = "0.13", default-features = false }
 ratatui = "0.30"
+unicode-width = "0.2"

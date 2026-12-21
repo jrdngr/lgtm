@@ -4,6 +4,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
+use crate::cols;
+
 pub struct Canvas<'a> {
     pub buf: &'a mut Buffer,
     pub area: Rect,
@@ -75,7 +77,7 @@ impl<'a> Canvas<'a> {
 
     /// Writes `s` so it ends at the area's right edge, less `pad`.
     pub fn put_right(&mut self, y: u16, pad: u16, s: &str, style: Style) {
-        let w = s.chars().count() as u16;
+        let w = cols::text(s) as u16;
         let x = self.right().saturating_sub(w + pad).max(self.area.x);
         self.put(x, y, s, style);
     }

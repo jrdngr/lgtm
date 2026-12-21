@@ -3,8 +3,10 @@
 //! drag clears it.
 
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+use unicode_width::UnicodeWidthChar;
 
 use super::Preview;
+use crate::cols;
 
 /// A rendered line and a column in it.
 pub type Pos = (usize, usize);
@@ -69,7 +71,7 @@ impl Preview {
         if line < l0 || line > l1 || (l0, c0) == (l1, c1) {
             return None;
         }
-        let len = self.line_text(line).chars().count();
+        let len = cols::text(&self.line_text(line));
         let from = if line == l0 { c0.min(len) } else { 0 };
         let to = if line == l1 { (c1 + 1).min(len) } else { len };
         (from < to).then_some((from, to))
@@ -105,12 +107,13 @@ impl Preview {
         (l0..=l1)
             .map(|l| {
                 let (from, to) = self.selected(l).unwrap_or((0, 0));
-                let text: String = self
-                    .line_text(l)
-                    .chars()
-                    .skip(from)
-                    .take(to - from)
-                    .collect();
+                let mut col = 0;
+                let mut text = self.line_text(l);
+                text.retain(|c| {
+                    let start = col;
+                    col += c.width().unwrap_or(0);
+                    start >= from && start < to
+                });
                 text.trim_end().to_owned()
             })
             .collect::<Vec<_>>()

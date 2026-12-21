@@ -24,6 +24,7 @@ mod undo;
 pub(crate) mod wrap;
 
 use crate::tui::help::Group;
+use lgtm_tui_kit::cols;
 use std::collections::{HashMap, HashSet};
 
 use lgtm_core::diff::RowKind;
@@ -515,7 +516,7 @@ impl Review {
                 let hunk = &self.files[f].hunks[h];
                 rows.into_iter()
                     .flatten()
-                    .map(move |r| hunk.rows[r].text.chars().map(wrap::cols).sum::<usize>())
+                    .map(move |r| hunk.rows[r].text.chars().map(cols::of).sum::<usize>())
             })
             .max()
             .unwrap_or(0);

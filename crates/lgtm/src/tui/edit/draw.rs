@@ -2,6 +2,7 @@
 //! over it, and the key bar.
 
 use lgtm_core::syntax::{self, HIGHLIGHT_NAMES, Segment};
+use lgtm_tui_kit::cols;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
@@ -24,7 +25,6 @@ use crate::tui::theme::{
 use crate::tui::width;
 
 /// Columns a tab takes.
-pub(super) use crate::edit::wrap::TAB;
 /// Columns the sidebar takes by default, with its border.
 const SIDEBAR: u16 = 30;
 /// The narrowest the sidebar gets.
@@ -484,7 +484,7 @@ pub(crate) fn draw_line(
 /// Draws a line of text wrapped at `width` columns, its rows starting at the columns
 /// `starts`, from `y`.
 #[allow(clippy::too_many_arguments)]
-fn draw_wrapped(
+pub(crate) fn draw_wrapped(
     c: &mut Canvas,
     b: &Buffer,
     mode: Mode,
@@ -555,7 +555,7 @@ fn paint_line(
     let guides = guides::line(b, line);
     for (k, ch) in text.chars().enumerate() {
         let i = start + k;
-        let w = if ch == '\t' { TAB } else { 1 };
+        let w = cols::of(ch);
         let fg = colors.get(k).copied().unwrap_or(FG);
         if cursor(i)
             && block.is_none()
@@ -593,8 +593,13 @@ fn paint_line(
             for n in 0..w {
                 cell(c, col + n, " ", if n == 0 { style } else { rest });
             }
+        } else if at(col).is_some() && at(col + w - 1).is_some() {
+            cell(c, col, ch.encode_utf8(&mut [0; 4]), style);
         } else {
-            cell(c, col, &ch.to_string(), style);
+            // A wide char an edge cuts.
+            for n in 0..w {
+                cell(c, col + n, " ", style);
+            }
         }
         col += w;
     }

@@ -2,6 +2,7 @@
 //! questions first, then each status in the workflow's order, one line per issue; statuses
 //! that fold show a count, and list their issues once expanded.
 
+use lgtm_tui_kit::cols;
 use std::cmp::Reverse;
 
 use lgtm_tui_kit::paint::Canvas;
@@ -136,10 +137,10 @@ fn who<'a>(issue: &'a Issue, wf: &Workflow) -> Option<&'a str> {
 }
 
 fn cut(s: &str, w: usize) -> String {
-    if s.chars().count() <= w {
+    if cols::text(s) <= w {
         format!("{s:<w$}")
     } else {
-        let mut t: String = s.chars().take(w.saturating_sub(1)).collect();
+        let mut t: String = cols::fit(s, w.saturating_sub(1)).to_string();
         t.push('…');
         t
     }
@@ -211,7 +212,7 @@ pub fn draw(
                 }
                 let blockers = issue.open_blockers(issues, |s| wf.is_done(s));
                 let first = blockers.first().map(|b| format!("#{b}"));
-                let title_w = issue.title.chars().count().min(36) as u16;
+                let title_w = cols::text(&issue.title).min(36) as u16;
                 let docked = first
                     .as_ref()
                     .filter(|b| x + title_w + 1 + b.len() as u16 > end);

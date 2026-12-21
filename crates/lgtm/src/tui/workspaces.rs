@@ -1,6 +1,7 @@
 //! The repo's jj workspaces to pick one to open lgtm in: in the revisions drawer on `w`, and
 //! on its own for `lgtm -w` with no name.
 
+use lgtm_tui_kit::cols;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -114,7 +115,7 @@ impl Workspaces {
         } else if height > 0 && self.sel >= self.top + height {
             self.top = self.sel + 1 - height;
         }
-        let name_w = self.items.iter().map(|w| w.name.chars().count() + 1).max();
+        let name_w = self.items.iter().map(|w| cols::text(&w.name) + 1).max();
         let name_w = name_w.unwrap_or(0) as u16;
         for (n, w) in self.items.iter().enumerate().skip(self.top).take(height) {
             let y = body.y + (n - self.top) as u16;

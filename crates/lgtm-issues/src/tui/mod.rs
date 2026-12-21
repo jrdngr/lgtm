@@ -11,6 +11,7 @@ mod undo;
 mod view;
 mod wrap;
 
+use lgtm_tui_kit::cols;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -757,7 +758,7 @@ impl Issues {
             let x = c.put(x0 + 1, y, label, theme::bold(ACCENT).bg(PANEL));
             let before: String = input.text.chars().take(input.at).collect();
             c.put(x, y, &input.text, theme::fg(FG).bg(PANEL));
-            c.bar_at(x + before.chars().count() as u16, y);
+            c.bar_at(x + cols::text(&before) as u16, y);
         } else if let Some(n) = &self.notice {
             c.fill(x0, y, c.area.width, PANEL);
             c.put(x0 + 1, y, n, theme::fg(FG).bg(PANEL));

@@ -1,9 +1,9 @@
 //! Word-wrapped lines: where each row of a line starts, and columns with tabs expanded.
 
-use crate::edit::buffer::Buffer;
+use lgtm_tui_kit::cols;
+pub use lgtm_tui_kit::cols::TAB;
 
-/// Columns a tab takes.
-pub const TAB: usize = 4;
+use crate::edit::buffer::Buffer;
 
 /// The screen column of char `at` in its line, tabs expanded.
 pub fn column(b: &Buffer, at: usize) -> usize {
@@ -11,7 +11,7 @@ pub fn column(b: &Buffer, at: usize) -> usize {
     b.text
         .slice(start..at.min(b.len()))
         .chars()
-        .map(|c| if c == '\t' { TAB } else { 1 })
+        .map(cols::of)
         .sum()
 }
 
@@ -28,7 +28,7 @@ pub fn char_at(b: &Buffer, line: usize, col: usize) -> usize {
     let text = text.trim_end_matches('\r');
     let mut at = 0;
     for (k, ch) in text.chars().enumerate() {
-        at += if ch == '\t' { TAB } else { 1 };
+        at += cols::of(ch);
         if at > col {
             return start + k;
         }
@@ -52,7 +52,7 @@ pub fn wrap_starts(text: &str, width: usize) -> Vec<usize> {
     let mut after_space = None;
     let mut col = 0;
     for ch in text.chars() {
-        let w = if ch == '\t' { TAB } else { 1 };
+        let w = cols::of(ch);
         let start = *starts.last().unwrap_or(&0);
         // A space may hang past the edge; anything else starts a new row.
         if col + w > start + width && !ch.is_whitespace() {
@@ -82,5 +82,7 @@ mod tests {
         assert_eq!(wrap_starts("abcd", 4), [0]);
         assert_eq!(wrap_starts("abcd ef", 4), [0, 5]);
         assert_eq!(wrap_starts("", 4), [0]);
+        // A char two columns wide never straddles the edge.
+        assert_eq!(wrap_starts("日本語", 5), [0, 4]);
     }
 }

@@ -1,5 +1,6 @@
 //! An opened issue: its file rendered as markdown, under a two-line header.
 
+use lgtm_tui_kit::cols;
 use lgtm_tui_kit::flow::{self, Piece};
 use lgtm_tui_kit::markdown::{Outcome, Preview};
 use lgtm_tui_kit::paint::Canvas;
@@ -64,10 +65,10 @@ impl View {
 
 /// Text cut to `w` columns, ending in `…` when it doesn't fit.
 fn fit(s: &str, w: usize) -> String {
-    if s.chars().count() <= w {
+    if cols::text(s) <= w {
         return s.to_owned();
     }
-    let mut t: String = s.chars().take(w.saturating_sub(1)).collect();
+    let mut t: String = cols::fit(s, w.saturating_sub(1)).to_string();
     t.push('…');
     t
 }
