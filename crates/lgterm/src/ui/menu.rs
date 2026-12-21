@@ -178,7 +178,7 @@ impl Workspace {
                 self.apply(window, cx, |m| m.unassign(id))
             }
             (For::Space(_, Some(slot)) | For::Slot(slot), Item::RemoveSplit) => {
-                self.remove_slot(slot, window, cx)
+                self.confirm_remove_split(slot, window, cx)
             }
             (For::Layout(id), Item::Rename) => {
                 if let Some(i) = self.model.layouts.iter().position(|l| l.id == id) {
@@ -224,7 +224,12 @@ impl Workspace {
     }
 
     /// Closes the terminals of the space in a slot, then takes the slot out of the layout.
-    fn remove_slot(&mut self, slot: SlotId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn remove_slot(
+        &mut self,
+        slot: SlotId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let space = self.model.layout().slots.find(slot).and_then(|s| s.space);
         let tabs: Vec<_> = space
             .and_then(|id| self.model.find_space(id))

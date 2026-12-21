@@ -8,7 +8,7 @@ use gpui::{
 
 use super::Workspace;
 use super::overlay::{Overlay, backdrop};
-use crate::model::{LayoutId, SpaceId};
+use crate::model::{LayoutId, SlotId, SpaceId};
 use crate::theme;
 
 pub struct Confirm {
@@ -20,6 +20,7 @@ pub struct Confirm {
 pub enum Ask {
     DeleteLayout(LayoutId),
     DeleteSpace(SpaceId),
+    RemoveSplit(SlotId),
     Restart,
 }
 
@@ -70,6 +71,26 @@ impl Workspace {
         self.focus_current(window, cx);
     }
 
+    /// Takes a slot out of the layout, asking first when a space closes with it.
+    pub(super) fn confirm_remove_split(
+        &mut self,
+        slot: SlotId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let slots = &self.model.layout().slots;
+        if slots.find(slot).is_none_or(|s| s.space.is_none()) {
+            return self.remove_slot(slot, window, cx);
+        }
+        self.show_overlay(window, cx, |focus, _blur| {
+            Overlay::Confirm(Confirm {
+                focus,
+                _blur,
+                what: Ask::RemoveSplit(slot),
+            })
+        });
+    }
+
     pub(super) fn confirm_restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_overlay(window, cx, |focus, _blur| {
             Overlay::Confirm(Confirm {
@@ -87,6 +108,7 @@ impl Workspace {
         match c.what {
             Ask::DeleteLayout(layout) => self.apply(window, cx, |m| m.delete_layout(layout)),
             Ask::DeleteSpace(space) => self.delete_space(space, window, cx),
+            Ask::RemoveSplit(slot) => self.remove_slot(slot, window, cx),
             Ask::Restart => self.restart(cx),
         }
     }
@@ -121,6 +143,15 @@ impl Workspace {
                 "Delete",
                 theme::DANGER,
             ),
+            Ask::RemoveSplit(slot) => {
+                let space = self.model.layout().slots.find(slot)?.space?;
+                let name = self.space_label(self.model.find_space(space)?);
+                (
+                    format!("Remove split and close “{name}”?"),
+                    "Remove",
+                    theme::DANGER,
+                )
+            }
             Ask::Restart => (
                 "Restart lgterm to update?".to_owned(),
                 "Restart",
