@@ -1,7 +1,6 @@
 //! The issues screen: waiting questions, the issue list, answering, and opened issues.
 
 mod draw;
-mod input;
 mod keys;
 mod list;
 mod marks;
@@ -19,7 +18,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use input::Input;
+use lgtm_tui_kit::input::Input;
 use lgtm_tui_kit::mode::Mode;
 use list::Row;
 use question::Draft;
@@ -320,7 +319,7 @@ impl Issues {
         let Some(draft) = self.drafts.get(&(id, qid.to_owned())) else {
             return;
         };
-        let text = draft.input.text.trim().to_owned();
+        let text = draft.input.text().trim().to_owned();
         let response = match draft.pick {
             Some(option) => ops::Response::Pick {
                 option,

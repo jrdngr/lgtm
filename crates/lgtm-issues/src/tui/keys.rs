@@ -1,10 +1,10 @@
 //! The issues screen's keys and pastes, on the list, an issue and a question.
 
+use lgtm_tui_kit::input::Input;
 use lgtm_tui_kit::markdown::Outcome as ViewOutcome;
 use lgtm_tui_kit::mode::{self, Mode};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::input::Input;
 use super::list::Row;
 use super::{Ask, Issues, Outcome, Screen, qq};
 use crate::ops;
@@ -12,10 +12,10 @@ use crate::ops;
 impl Issues {
     pub fn paste(&mut self, text: &str) {
         if let Some((_, input)) = self.prompt.as_mut() {
-            input.insert(text);
+            input.paste(text);
         } else if let Screen::Question { id, qid, .. } = &self.screen {
             let key = (*id, qid.clone());
-            self.drafts.entry(key).or_default().input.insert(text);
+            self.drafts.entry(key).or_default().input.paste(text);
         }
     }
 
@@ -129,7 +129,7 @@ impl Issues {
             KeyCode::Enter => match ask {
                 Ask::New => match self.history.record(&self.folder, None, || {
                     let (id, d) =
-                        ops::file(&self.folder, &input.text, "", &self.who, None, vec![])?;
+                        ops::file(&self.folder, input.text(), "", &self.who, None, vec![])?;
                     sent = d;
                     Ok(id)
                 }) {
@@ -142,12 +142,12 @@ impl Issues {
                     Err(e) => self.notice = Some(format!("{e:#}")),
                 },
                 Ask::Filter => {}
-                Ask::Command => self.command(&input.text),
+                Ask::Command => self.command(input.text()),
             },
             _ => {
-                input.key(key);
+                input.key(&key);
                 if ask == Ask::Filter {
-                    self.filter = input.text.clone();
+                    self.filter = input.text().to_string();
                     self.clamp();
                 }
                 self.prompt = Some((ask, input));
@@ -182,9 +182,7 @@ impl Issues {
             KeyCode::Char('r') if ctrl => self.undo(true),
             KeyCode::Char('n') => self.prompt = Some((Ask::New, Input::default())),
             KeyCode::Char('/') => {
-                let mut input = Input::default();
-                input.insert(&self.filter);
-                self.prompt = Some((Ask::Filter, input));
+                self.prompt = Some((Ask::Filter, Input::new(&self.filter)));
             }
             KeyCode::Char(':') => self.prompt = Some((Ask::Command, Input::default())),
             KeyCode::Esc => {
@@ -261,7 +259,7 @@ impl Issues {
                         draft.pick = Some(n);
                     }
                 } else {
-                    draft.input.key(key);
+                    draft.input.key(&key);
                 }
             }
         }

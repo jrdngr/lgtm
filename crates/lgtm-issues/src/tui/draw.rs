@@ -1,6 +1,5 @@
 //! Drawing the issues screen: its title, the list or the issue, and the key bar.
 
-use lgtm_tui_kit::cols;
 use lgtm_tui_kit::flow::{self, Piece};
 use lgtm_tui_kit::keybar::{self, Hint};
 use lgtm_tui_kit::paint::Canvas;
@@ -165,9 +164,7 @@ impl Issues {
             };
             c.fill(x0, y, c.area.width, PANEL);
             let x = c.put(x0 + 1, y, label, theme::bold(ACCENT).bg(PANEL));
-            let before: String = input.text.chars().take(input.at).collect();
-            c.put(x, y, &input.text, theme::fg(FG).bg(PANEL));
-            c.bar_at(x + cols::text(&before) as u16, y);
+            keybar::typed(c, x, y, input.text(), input.cursor());
         } else if let Some(n) = &self.notice {
             c.fill(x0, y, c.area.width, PANEL);
             c.put(x0 + 1, y, n, theme::fg(FG).bg(PANEL));

@@ -1,10 +1,11 @@
 //! A question with the whole screen, and the answer line under it.
 
+use lgtm_tui_kit::input::Input;
+use lgtm_tui_kit::keybar;
 use lgtm_tui_kit::paint::Canvas;
-use lgtm_tui_kit::theme::{self, ACCENT, BG, FAINT, FG, FUCHSIA, SEL};
+use lgtm_tui_kit::theme::{self, ACCENT, BG, FAINT, FUCHSIA, PANEL, SEL};
 use ratatui::layout::Rect;
 
-use super::input::Input;
 use super::qq;
 use super::view::header;
 use crate::issue::{Entry, Issue};
@@ -62,18 +63,13 @@ pub fn draw(
 }
 
 fn answer_line(c: &mut Canvas, x0: u16, y: u16, width: u16, draft: &Draft) {
-    c.fill(x0, y, width, BG);
-    let mut x = c.put(x0 + 1, y, "› ", theme::bold(ACCENT));
+    c.fill(x0, y, width, PANEL);
+    let mut x = c.put(x0 + 1, y, "› ", theme::bold(ACCENT).bg(PANEL));
     if let Some(n) = draft.pick {
         x = c.put(x, y, &format!(" {n} "), theme::bold(BG).bg(ACCENT));
-        x = c.put(x + 2, y, "notes ", theme::fg(FAINT));
+        x = c.put(x + 2, y, "notes ", theme::fg(FAINT).bg(PANEL));
     } else if !draft.input.is_empty() {
         x = c.put(x, y, " reply ", theme::bold(BG).bg(FUCHSIA)) + 2;
     }
-    let room = (x0 + width).saturating_sub(x + 1) as usize;
-    let chars: Vec<char> = draft.input.text.chars().collect();
-    let skip = draft.input.at.saturating_sub(room.saturating_sub(1));
-    let shown: String = chars.iter().skip(skip).take(room).collect();
-    c.put(x, y, &shown, theme::fg(FG));
-    c.bar_at(x + (draft.input.at - skip) as u16, y);
+    keybar::typed(c, x, y, draft.input.text(), draft.input.cursor());
 }
