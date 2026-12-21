@@ -1,6 +1,8 @@
 //! The `?` list of every key: named groups laid out in columns, scrolling when they don't
-//! fit.
+//! fit. `/` narrows it to the keys that hold what's typed.
 
+use lgtm_tui_kit::input::{Edit, Input};
+use lgtm_tui_kit::keybar::{self, Hint};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 
@@ -21,6 +23,19 @@ impl Group {
         }
     }
 
+    /// The keys whose row or title holds every word of `query`.
+    fn matching(&self, query: &str) -> Self {
+        let query = query.to_lowercase();
+        let holds = |(key, label): &&(&str, &str)| {
+            let row = format!("{} {key} {label}", self.title).to_lowercase();
+            query.split_whitespace().all(|word| row.contains(word))
+        };
+        Self {
+            title: self.title,
+            keys: self.keys.iter().filter(holds).copied().collect(),
+        }
+    }
+
     /// Its title's row and a row per key.
     fn height(&self) -> usize {
         1 + self.keys.len()
@@ -30,29 +45,75 @@ impl Group {
 /// Columns are this far apart.
 const GAP: u16 = 4;
 
-/// The `?` box while it's up: how far it's scrolled.
+/// Rows the search takes above the keys.
+const SEARCH: u16 = 2;
+
+/// The `?` box while it's up: how far it's scrolled, and what's searched for.
 #[derive(Default)]
 pub struct Help {
     top: usize,
+    query: Option<Input>,
     /// Rows that don't fit, from the last draw.
     hidden: usize,
 }
 
 impl Help {
-    /// Scrolls on j k, C-d C-u and the arrows. Returns false for a key that closes it.
+    /// Scrolls on j k, C-d C-u and the arrows, and searches after `/`. Returns false for a key
+    /// that closes it.
     pub fn key(&mut self, key: &KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let typing = self.query.is_some();
         let by: isize = match key.code {
-            KeyCode::Char('j') | KeyCode::Down => 1,
-            KeyCode::Char('k') | KeyCode::Up => -1,
+            KeyCode::Down => 1,
+            KeyCode::Up => -1,
             KeyCode::Char('d') if ctrl => 10,
             KeyCode::Char('u') if ctrl => -10,
             KeyCode::PageDown => 10,
             KeyCode::PageUp => -10,
-            _ => return false,
+            KeyCode::Char('j') if !typing => 1,
+            KeyCode::Char('k') if !typing => -1,
+            KeyCode::Char('/') if !typing => {
+                self.query = Some(Input::default());
+                self.top = 0;
+                return true;
+            }
+            KeyCode::Esc if typing => {
+                self.query = None;
+                self.top = 0;
+                return true;
+            }
+            _ => {
+                let Some(query) = self.query.as_mut() else {
+                    return false;
+                };
+                if query.key(key) == Edit::Changed {
+                    self.top = 0;
+                }
+                return true;
+            }
         };
         self.top = self.top.saturating_add_signed(by).min(self.hidden);
         true
+    }
+
+    /// Pastes into the search.
+    pub fn paste(&mut self, text: &str) {
+        if let Some(query) = self.query.as_mut() {
+            query.paste(text);
+            self.top = 0;
+        }
+    }
+
+    /// The keys that work while it's up.
+    pub fn hints(&self) -> Vec<Hint<'static>> {
+        match self.query {
+            Some(_) => vec![("↑ ↓", "scroll", false), ("Esc", "all keys", false)],
+            None => vec![
+                ("j k", "scroll", false),
+                ("/", "search", false),
+                ("Esc", "close", false),
+            ],
+        }
     }
 
     /// Draws `groups` in a box over the middle of `area`.
@@ -60,15 +121,30 @@ impl Help {
         if area.height < 3 || area.width < 6 {
             return;
         }
-        let fits = area.height.saturating_sub(2) as usize;
-        let cols = layout(groups, area.width.saturating_sub(4));
-        let rows = cols.iter().map(|col| col.height).max().unwrap_or(0);
+        let room = area.width.saturating_sub(4);
+        let tall = |cols: &[Column]| cols.iter().map(|col| col.height).max().unwrap_or(0);
+        // A search leaves the box as it was with every key.
+        let all = layout(groups, room);
+        let inner: u16 =
+            all.iter().map(|col| col.width).sum::<u16>() + GAP * all.len().saturating_sub(1) as u16;
+        let w = (inner + 4).min(area.width);
+        let h = (tall(&all) as u16 + 2).min(area.height);
+        let found: Vec<Group>;
+        let (groups, cols, search) = match &self.query {
+            Some(query) => {
+                found = groups
+                    .iter()
+                    .map(|g| g.matching(query.text()))
+                    .filter(|g| !g.keys.is_empty())
+                    .collect();
+                (&found[..], layout(&found, room), SEARCH)
+            }
+            None => (groups, all, 0),
+        };
+        let rows = tall(&cols);
+        let fits = h.saturating_sub(2 + search) as usize;
         self.hidden = rows.saturating_sub(fits);
         self.top = self.top.min(self.hidden);
-        let inner: u16 = cols.iter().map(|col| col.width).sum::<u16>()
-            + GAP * cols.len().saturating_sub(1) as u16;
-        let w = (inner + 4).min(area.width);
-        let h = (rows.min(fits) + 2) as u16;
         let x0 = area.x + (area.width - w) / 2;
         let y0 = area.y + (area.height - h) / 2;
         let border = theme::fg(HAIR).bg(PANEL);
@@ -80,6 +156,10 @@ impl Help {
         let rule = "─".repeat(w.saturating_sub(2) as usize);
         c.put(x0, y0, &format!("╭{rule}╮"), border);
         c.put(x0, y0 + h - 1, &format!("╰{rule}╯"), border);
+        if let Some(query) = &self.query {
+            let x = c.put(x0 + 2, y0 + 1, "/", theme::bold(ACCENT).bg(PANEL));
+            keybar::typed(c, x, y0 + 1, query.text(), query.cursor());
+        }
         let mut x = x0 + 2;
         for col in &cols {
             let mut row = 0;
@@ -91,7 +171,7 @@ impl Help {
                     let Some(y) = row.checked_sub(self.top).filter(|&r| r < fits) else {
                         return;
                     };
-                    let y = y0 + 1 + y as u16;
+                    let y = y0 + 1 + search + y as u16;
                     if title {
                         c.put(x, y, label, theme::bold(FG).bg(PANEL));
                     } else {
@@ -108,13 +188,13 @@ impl Help {
             }
             x += col.width + GAP;
         }
-        let track = h.saturating_sub(2) as usize;
+        let track = fits;
         let thumb = (track * fits / rows.max(1)).clamp(1, track.max(1));
         if let Some(at) = ((track.saturating_sub(thumb)) * self.top).checked_div(self.hidden) {
             for i in at..at + thumb {
                 c.put(
                     x0 + w - 1,
-                    y0 + 1 + i as u16,
+                    y0 + 1 + search + i as u16,
                     "┃",
                     theme::fg(ACCENT).bg(PANEL),
                 );
@@ -239,7 +319,10 @@ mod tests {
 
     #[test]
     fn scrolling_stops_at_the_last_row_and_other_keys_close_it() {
-        let mut help = Help { top: 0, hidden: 3 };
+        let mut help = Help {
+            hidden: 3,
+            ..Help::default()
+        };
         for _ in 0..5 {
             assert!(help.key(&KeyEvent::from(KeyCode::Char('j'))));
         }
@@ -265,6 +348,31 @@ mod tests {
         let screen = draw(&mut help);
         let row: String = (0..40).map(|x| screen[(x, 1)].symbol()).collect();
         assert!(row.contains("k  label"), "{row}");
+    }
+
+    #[test]
+    fn a_search_shows_the_rows_holding_every_word_until_esc() {
+        use ratatui::buffer::Buffer;
+        let all = [
+            Group::new("Files", &[("space o", "recent"), ("space f", "file tree")]),
+            Group::new("Edit", &[("d", "delete"), ("J", "join lines")]),
+        ];
+        let area = Rect::new(0, 0, 30, 20);
+        let shown = |help: &mut Help| {
+            let mut screen = Buffer::empty(area);
+            help.draw(&mut Canvas::new(&mut screen, area), area, &all);
+            let text: String = screen.content().iter().map(|c| c.symbol()).collect();
+            ["recent", "file tree", "delete", "join lines"].map(|l| text.contains(l))
+        };
+        let mut help = Help::default();
+        assert_eq!(shown(&mut help), [true; 4]);
+        for c in "/files tree".chars() {
+            assert!(help.key(&KeyEvent::from(KeyCode::Char(c))));
+        }
+        assert_eq!(shown(&mut help), [false, true, false, false]);
+        assert!(help.key(&KeyEvent::from(KeyCode::Esc)));
+        assert_eq!(shown(&mut help), [true; 4]);
+        assert!(!help.key(&KeyEvent::from(KeyCode::Esc)));
     }
 
     #[test]

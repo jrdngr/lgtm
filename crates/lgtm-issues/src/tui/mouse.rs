@@ -106,7 +106,7 @@ mod tests {
         let area = Rect::new(0, 0, 80, 20);
         let draw = |s: &mut Issues| {
             let mut buf = ratatui::buffer::Buffer::empty(area);
-            s.draw(&mut lgtm_tui_kit::paint::Canvas::new(&mut buf, area));
+            s.draw(&mut lgtm_tui_kit::paint::Canvas::new(&mut buf, area), None);
         };
         draw(&mut s);
         let sel = s.sel;

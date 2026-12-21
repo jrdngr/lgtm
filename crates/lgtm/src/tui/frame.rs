@@ -125,7 +125,11 @@ impl Chrome {
     }
 
     /// Draws `body` inside it, then what's `over` them.
-    pub fn draw(self, c: &mut Canvas, over: Over, body: impl FnOnce(&mut Canvas, Rect)) {
+    pub fn draw(mut self, c: &mut Canvas, over: Over, body: impl FnOnce(&mut Canvas, Rect)) {
+        if let Some(h) = &over.help {
+            self.hints = h.hints();
+            self.menu.clear();
+        }
         let bottom = c.area.bottom().saturating_sub(1);
         let badge = Some(self.badge);
         let foot = match self.prompt {

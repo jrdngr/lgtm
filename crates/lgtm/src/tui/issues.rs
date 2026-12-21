@@ -10,7 +10,7 @@ use lgtm_tui_kit::mode::Mode;
 use lgtm_tui_kit::paint::Canvas;
 use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 
-use super::help::Group;
+use super::help::{Group, Help};
 use super::{App, Screen, settings};
 
 /// The keys, for `?`.
@@ -166,7 +166,7 @@ impl App {
         if let Some(p) = self.folders.as_mut() {
             p.draw(c);
         } else if let Some(i) = self.issues.as_mut() {
-            i.draw(c);
+            i.draw(c, self.help.as_ref().map(Help::hints));
         }
         if let Some(h) = self.help.as_mut() {
             let area = c.area;

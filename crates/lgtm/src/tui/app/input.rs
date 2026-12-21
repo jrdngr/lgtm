@@ -30,7 +30,10 @@ impl App {
 
     /// Pastes into whatever keys type into.
     fn paste(&mut self, text: &str) {
-        if self.help.is_some() || self.agent_pick.is_some() {
+        if let Some(h) = self.help.as_mut() {
+            return h.paste(text);
+        }
+        if self.agent_pick.is_some() {
             return;
         }
         if self.screen == Screen::Issues {

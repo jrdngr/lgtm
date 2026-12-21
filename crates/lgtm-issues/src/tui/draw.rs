@@ -65,7 +65,8 @@ impl Issues {
         }
     }
 
-    pub fn draw(&mut self, c: &mut Canvas) {
+    /// Draws the screen, with the hints of the box `over` it when one is.
+    pub fn draw(&mut self, c: &mut Canvas, over: Option<Vec<Hint<'static>>>) {
         let area = c.area;
         for y in area.y..area.bottom() {
             c.fill(area.x, y, area.width, BG);
@@ -73,7 +74,10 @@ impl Issues {
         let (left, right) = self.title();
         let width = area.width.saturating_sub(1);
         let head = flow::rows(width, &left, &right);
-        let (badge, hints) = self.hints();
+        let (badge, mut hints) = self.hints();
+        if let Some(over) = &over {
+            hints.clone_from(over);
+        }
         let foot = if self.prompt.is_some() || self.notice.is_some() {
             1
         } else {
@@ -117,11 +121,11 @@ impl Issues {
                 let (id, qid) = (*id, qid.clone());
                 let Some(issue) = self.issues.iter().find(|i| i.id == id) else {
                     self.screen = Screen::List;
-                    return self.draw(c);
+                    return self.draw(c, over);
                 };
                 let Some(q) = issue.log.iter().rev().find(|e| e.qid() == Some(&qid)) else {
                     self.screen = Screen::List;
-                    return self.draw(c);
+                    return self.draw(c, over);
                 };
                 let draft = self
                     .drafts
@@ -137,7 +141,7 @@ impl Issues {
                 let id = v.id;
                 let Some(issue) = self.issues.iter().find(|i| i.id == id) else {
                     self.screen = Screen::List;
-                    return self.draw(c);
+                    return self.draw(c, over);
                 };
                 v.draw(c, body, (issue, &self.wf, &self.issues));
             }
