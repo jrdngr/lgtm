@@ -2,34 +2,25 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement, PathBuilder, StatefulInteractiveElement, Styled, StyledText,
-    Subscription, TextRun, Window, canvas, div, font, point, px, rgb,
+    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, PathBuilder,
+    StatefulInteractiveElement, Styled, StyledText, Subscription, TextRun, Window, canvas, div,
+    font, point, px, rgb,
 };
 
 use super::Workspace;
 use super::actions::{COMMANDS, Command, display};
 use super::overlay::{Overlay, backdrop};
-use crate::field::{self, Key};
 use crate::fonts;
+use crate::input::{InputEvent, TextInput};
 use crate::theme;
 
 pub struct Palette {
-    pub query: String,
-    pub selected: usize,
-    pub focus: FocusHandle,
+    query: Entity<TextInput>,
+    selected: usize,
+    focus: FocusHandle,
     _blur: Subscription,
-}
-
-impl Palette {
-    fn new(focus: FocusHandle, blur: Subscription) -> Self {
-        Palette {
-            query: String::new(),
-            selected: 0,
-            focus,
-            _blur: blur,
-        }
-    }
+    _query: Subscription,
 }
 
 /// Rows shown at once.
@@ -75,7 +66,30 @@ impl Workspace {
         if matches!(self.overlay, Some(Overlay::Palette(_))) {
             self.close_overlay(window, cx);
         } else {
-            self.show_overlay(window, cx, |f, b| Overlay::Palette(Palette::new(f, b)));
+            let query = cx.new(|cx| TextInput::new("", cx));
+            let changes = cx.subscribe_in(&query, window, |w, _, ev, window, cx| match ev {
+                InputEvent::Changed => {
+                    if let Some(p) = w.palette() {
+                        p.selected = 0;
+                    }
+                    cx.notify();
+                }
+                InputEvent::Submit => {
+                    let at = w.palette().map_or(0, |p| p.selected);
+                    w.run_nth(at, window, cx);
+                }
+            });
+            let typing = query.focus_handle(cx);
+            self.show_overlay(window, cx, |focus, blur| {
+                Overlay::Palette(Palette {
+                    query,
+                    selected: 0,
+                    focus,
+                    _blur: blur,
+                    _query: changes,
+                })
+            });
+            window.focus(&typing, cx);
         }
     }
 
@@ -91,20 +105,27 @@ impl Workspace {
         window.dispatch_action((command.action)(), cx);
     }
 
+    /// Runs the `n`th command listed.
+    fn run_nth(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Overlay::Palette(p)) = &self.overlay else {
+            return;
+        };
+        let found = matches(p.query.read(cx).text()).into_iter().nth(n);
+        if let Some((c, _)) = found {
+            self.run_command(c, window, cx);
+        }
+    }
+
     fn palette_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.palette() else { return };
-        let count = matches(&p.query).len().min(ROWS);
-        match field::key(&mut p.query, &ev.keystroke) {
-            Key::Other => return,
-            Key::Edited => p.selected = 0,
-            Key::Up => p.selected = p.selected.saturating_sub(1),
-            Key::Down => p.selected = (p.selected + 1).min(count.saturating_sub(1)),
-            Key::Escape => self.close_overlay(window, cx),
-            Key::Enter | Key::ShiftEnter => {
-                if let Some((c, _)) = matches(&p.query).into_iter().nth(p.selected) {
-                    self.run_command(c, window, cx);
-                }
+        match ev.keystroke.key.as_str() {
+            "up" => p.selected = p.selected.saturating_sub(1),
+            "down" => {
+                let count = matches(p.query.read(cx).text()).len().min(ROWS);
+                p.selected = (p.selected + 1).min(count.saturating_sub(1));
             }
+            "escape" => self.close_overlay(window, cx),
+            _ => return,
         }
         cx.stop_propagation();
         cx.notify();
@@ -114,7 +135,7 @@ impl Workspace {
         let Some(Overlay::Palette(p)) = &self.overlay else {
             return None;
         };
-        let rows = matches(&p.query)
+        let rows = matches(p.query.read(cx).text())
             .into_iter()
             .take(ROWS)
             .enumerate()
@@ -140,12 +161,7 @@ impl Workspace {
                             .gap(px(4.))
                             .children(keys.into_iter().map(chip)),
                     )
-                    .on_click(cx.listener(move |w, _, window, cx| {
-                        let query = w.palette().map(|p| p.query.clone());
-                        if let Some((c, _)) = query.and_then(|q| matches(&q).into_iter().nth(i)) {
-                            w.run_command(c, window, cx);
-                        }
-                    }))
+                    .on_click(cx.listener(move |w, _, window, cx| w.run_nth(i, window, cx)))
             });
         let dialog = div()
             .id("palette")
@@ -171,15 +187,13 @@ impl Workspace {
                     .text_size(theme::ui(14.))
                     .text_color(rgb(theme::TEXT_STRONG))
                     .child(magnifier())
-                    .child(p.query.clone())
-                    .child(div().w(px(1.5)).h(theme::ui(17.)).bg(rgb(theme::FOCUS))),
+                    .child(div().flex_1().min_w_0().h_full().child(p.query.clone())),
             )
             .child(div().p(px(6.)).flex().flex_col().gap(px(1.)).children(rows));
         Some(backdrop("palette-overlay", dialog.into_any_element(), cx))
     }
 }
 
-/// A dialog over the window. Clicking outside it closes it.
 fn magnifier() -> AnyElement {
     canvas(
         |_, _, _| {},

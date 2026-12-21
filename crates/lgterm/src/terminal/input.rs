@@ -65,9 +65,15 @@ fn mouse_button(b: MouseButton) -> Option<mouse::Button> {
 }
 
 impl TermView {
-    pub(super) fn key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn key_down(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let k = &ev.keystroke;
-        if k.modifiers.platform {
+        // Keys typed into the find bar aren't the program's.
+        if k.modifiers.platform || !self.focus.is_focused(window) {
             return;
         }
         self.last_key = Some(std::time::Instant::now());

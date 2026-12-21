@@ -15,18 +15,31 @@ struct Strip {
     handle: ScrollHandle,
     /// The active tab and the number of tabs it was last drawn for.
     drawn: Option<(usize, usize)>,
+    /// It was scrolled by hand since.
+    loose: bool,
 }
 
 impl Strips {
-    /// `split`'s scroll place, moved to show the active tab when another one became active or
-    /// tabs came or went.
+    /// `split`'s scroll place, kept on the active tab until it's scrolled by hand, and again
+    /// once another tab becomes active or tabs come or go.
     pub(super) fn scroll(&self, split: &Split) -> ScrollHandle {
-        let now = (split.active, split.tabs.len());
+        let now = Some((split.active, split.tabs.len()));
         let mut strips = self.0.borrow_mut();
         let strip = strips.entry(split.id).or_default();
-        if strip.drawn.replace(now) != Some(now) {
+        if strip.drawn != now {
+            strip.drawn = now;
+            strip.loose = false;
+        }
+        if !strip.loose {
             strip.handle.scroll_to_item(split.active);
         }
         strip.handle.clone()
+    }
+
+    /// Notes that `split`'s tabs were scrolled by hand.
+    pub(super) fn loosen(&self, split: SplitId) {
+        if let Some(strip) = self.0.borrow_mut().get_mut(&split) {
+            strip.loose = true;
+        }
     }
 }

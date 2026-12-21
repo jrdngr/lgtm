@@ -4,19 +4,19 @@ use std::time::Duration;
 
 use ghostty_vt::search::Search;
 use gpui::{
-    AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement, Styled, Task, Window, div, px, rgb,
+    AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, ParentElement, Styled, Subscription, Task, Window, div, px, rgb,
 };
 
-use super::{Paste, TermView};
-use crate::field::{self, Key};
+use super::TermView;
 use crate::fonts;
+use crate::input::{InputEvent, TextInput};
 use crate::theme;
 
 pub struct Find {
-    query: String,
+    query: Entity<TextInput>,
+    _typed: Subscription,
     search: Search,
-    focus: FocusHandle,
     total: usize,
     index: Option<usize>,
     /// A search for the query as typed, waiting for the typing to pause.
@@ -32,17 +32,26 @@ impl TermView {
             let Ok(search) = Search::new(&self.vt) else {
                 return;
             };
+            let query = cx.new(|cx| TextInput::new("", cx));
+            let typed = cx.subscribe(&query, |t, _, ev, cx| {
+                match ev {
+                    InputEvent::Changed => t.find_soon(cx),
+                    InputEvent::Submit => t.find_older(cx),
+                }
+                cx.notify();
+            });
             self.find = Some(Find {
-                query: String::new(),
+                query,
+                _typed: typed,
                 search,
-                focus: cx.focus_handle(),
                 total: 0,
                 index: None,
                 pending: None,
             });
         }
         if let Some(f) = &self.find {
-            window.focus(&f.focus, cx);
+            let typing = f.query.focus_handle(cx);
+            window.focus(&typing, cx);
         }
         cx.notify();
     }
@@ -75,23 +84,31 @@ impl TermView {
         let _ = vt.set_selection(selected.as_ref());
     }
 
+    /// Moves to the next older match. A search still waiting runs now, landing on the newest.
+    fn find_older(&mut self, cx: &Context<Self>) {
+        match self.find.as_ref().is_some_and(|f| f.pending.is_some()) {
+            true => self.find_query_changed(cx),
+            false => self.find_step(false),
+        }
+    }
+
     /// Searches for the query once typing pauses.
     fn find_soon(&mut self, cx: &mut Context<Self>) {
         let Some(f) = &mut self.find else { return };
         f.pending = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SEARCH_PAUSE).await;
             let _ = this.update(cx, |t, cx| {
-                t.find_query_changed();
+                t.find_query_changed(cx);
                 cx.notify();
             });
         }));
     }
 
     /// Searches again for the current query, from the newest match.
-    fn find_query_changed(&mut self) {
+    fn find_query_changed(&mut self, cx: &Context<Self>) {
         let Some(f) = &mut self.find else { return };
         f.pending = None;
-        let needle = Some(f.query.as_str()).filter(|q| !q.is_empty());
+        let needle = Some(f.query.read(cx).text()).filter(|q| !q.is_empty());
         let _ = f.search.set_needle(&self.vt, needle);
         f.total = 0;
         f.index = None;
@@ -102,31 +119,14 @@ impl TermView {
         }
     }
 
-    fn find_paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
-            return;
-        };
-        let Some(f) = &mut self.find else { return };
-        f.query.extend(text.chars().filter(|c| !c.is_control()));
-        self.find_soon(cx);
-        cx.notify();
-    }
-
     fn find_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(f) = &mut self.find else { return };
-        match field::key(&mut f.query, &ev.keystroke) {
-            Key::Other if ev.keystroke.modifiers.platform => return,
-            Key::Other => {}
-            Key::Escape => {
-                self.close_find(window, cx);
-                cx.stop_propagation();
-                return;
-            }
-            Key::Edited => self.find_soon(cx),
-            // A search still waiting runs now, landing on the newest match.
-            Key::Enter | Key::Up if f.pending.is_some() => self.find_query_changed(),
-            Key::Enter | Key::Up => self.find_step(false),
-            Key::ShiftEnter | Key::Down => self.find_step(true),
+        let k = &ev.keystroke;
+        match k.key.as_str() {
+            "escape" => self.close_find(window, cx),
+            "up" => self.find_older(cx),
+            "down" => self.find_step(true),
+            "enter" if k.modifiers.shift => self.find_step(true),
+            _ => return,
         }
         cx.stop_propagation();
         cx.notify();
@@ -135,7 +135,7 @@ impl TermView {
     pub(super) fn render_find(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let f = self.find.as_ref()?;
         let count = match (f.index, f.total) {
-            (_, 0) if f.query.is_empty() => String::new(),
+            (_, 0) if f.query.read(cx).text().is_empty() => String::new(),
             (Some(i), n) => format!("{}/{n}", i + 1),
             (None, n) => format!("0/{n}"),
         };
@@ -158,20 +158,9 @@ impl TermView {
                 .font_family(fonts::ui())
                 .text_size(theme::ui(13.))
                 .text_color(rgb(theme::TEXT_STRONG))
-                .track_focus(&f.focus)
                 .on_key_down(cx.listener(Self::find_key))
-                .on_action(cx.listener(Self::find_paste))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .overflow_hidden()
-                        .child(f.query.clone())
-                        .child(div().w(px(1.5)).h(theme::ui(15.)).bg(rgb(theme::FOCUS))),
-                )
+                .child(div().flex_1().min_w_0().h_full().child(f.query.clone()))
                 .child(
                     div()
                         .flex_none()

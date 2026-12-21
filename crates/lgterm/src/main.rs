@@ -2,7 +2,6 @@ mod agents;
 mod assets;
 mod cli;
 mod dock;
-mod field;
 mod fonts;
 mod guide;
 mod input;

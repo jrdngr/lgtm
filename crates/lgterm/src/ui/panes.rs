@@ -552,6 +552,9 @@ impl Workspace {
                             .gap(px(3.))
                             .overflow_x_scroll()
                             .track_scroll(&self.strips.scroll(split))
+                            .on_scroll(cx.listener(move |w, _, _, _| {
+                                w.strips.loosen(split_id);
+                            }))
                             .children(tabs),
                     )
                     .child(plus)
