@@ -1,17 +1,23 @@
-//! The screen's frame: the top bar with `lgtm` and a title, and room for the key bar.
+//! The screen's frame: the top bar with `lgtm` and a title, and the key bar with its prompt
+//! and menus.
 
 use lgtm_tui_kit::flow::{self, Piece};
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 
-use super::notes::{self, Notes};
+use super::drawer::{self, Drawer};
+use super::edit::Editor;
+use super::help::{Group, Help};
+use super::keybar::{self, Hint};
+use super::mention;
 use super::paint::Canvas;
-use super::theme::{self, ACCENT, BG, PANEL};
-use super::{drawer, edit, help, keybar, mention};
+use super::review::Review;
+use super::theme::{self, ACCENT, BG, CYAN, PANEL, RED};
 
 /// Paints the background and the top bar with `lgtm`, then `left`, on it, and `right` on its
 /// right, wrapping onto more rows when they don't fit. Returns the body between it and a key
 /// bar `foot` rows tall, when there's room.
-pub(super) fn frame(c: &mut Canvas, left: Vec<Piece>, right: &[Piece], foot: u16) -> Option<Rect> {
+fn frame(c: &mut Canvas, left: Vec<Piece>, right: &[Piece], foot: u16) -> Option<Rect> {
     let area = c.area;
     let mut pieces = vec![Piece::new(0, "lgtm", theme::bold(ACCENT).bg(PANEL))];
     pieces.extend(left);
@@ -35,98 +41,114 @@ pub(super) fn frame(c: &mut Canvas, left: Vec<Piece>, right: &[Piece], foot: u16
     ))
 }
 
-/// Draws the editor screen, with the notes beside it when they show and the keys over it
-/// when `help` is up.
-pub(super) fn draw_editor(
-    c: &mut Canvas,
-    e: &mut edit::Editor,
-    help: Option<&mut help::Help>,
-    pick: Option<&mention::Pick>,
-    notes: Option<&mut Notes>,
-) {
-    let mut notes = notes.filter(|n| n.open);
-    let bottom = c.area.bottom().saturating_sub(1);
-    let (left, right) = {
-        let (left, right) = e.title();
-        match notes.as_ref().filter(|n| n.focused) {
-            Some(n) => (left, n.editor.title().1),
-            None => (left, right),
-        }
-    };
-    let keys: &edit::Editor = match notes.as_ref().filter(|n| n.focused) {
-        Some(n) => &n.editor,
-        None => e,
-    };
-    let prompt = keys.prompt();
-    let badge = Some(keys.badge());
-    let hints = keys.hints();
-    let pending = keys.pending_menu();
-    let groups = keys.help_groups();
-    let foot = match prompt {
-        Some(_) => 1,
-        None => keybar::rows(c.area.width, badge, &hints),
-    };
-    let Some(body) = frame(c, left, &right, foot) else {
-        return;
-    };
-    match notes.as_mut() {
-        Some(n) => notes::draw_beside(c, n, body, |c, rest| e.draw_without_tree(c, rest)),
-        None => e.draw(c, body),
-    }
-    if let Some((text, cursor)) = prompt {
-        keybar::prompt_at(c, bottom, &text, cursor, &[]);
-        let keys: &edit::Editor = match notes.as_ref().filter(|n| n.focused) {
-            Some(n) => &n.editor,
-            None => e,
-        };
-        let (menu, picked) = keys.command_menu();
-        keybar::menu_picked(c, body, &menu, picked);
-        return;
-    }
-    keybar::draw_badged(c, bottom, badge, &hints);
-    if !pending.is_empty() {
-        keybar::menu(c, body, &pending);
-    }
-    if let Some(pick) = pick {
-        keybar::menu(c, body, &pick.menu());
-    }
-    if let Some(h) = help {
-        h.draw(c, body, &groups);
-    }
+/// What's around a screen's body: the top bar's two sides, and the key bar, prompt and menus
+/// of whatever has the keys.
+pub(super) struct Chrome {
+    pub title: (Vec<Piece>, Vec<Piece>),
+    badge: (&'static str, Color),
+    hints: Vec<Hint<'static>>,
+    prompt: Option<Prompt>,
+    menu: Vec<(String, &'static str)>,
+    help: Vec<Group>,
 }
 
-/// The editor with the revisions drawer open over its file tree's side, and the drawer's keys.
-pub(super) fn draw_editor_with_drawer(
-    c: &mut Canvas,
-    e: &mut edit::Editor,
-    d: &mut drawer::Drawer,
-    help: Option<&mut help::Help>,
-) {
-    let bottom = c.area.bottom().saturating_sub(1);
-    let (left, mut right) = e.title();
-    if let Some(n) = &d.notice {
-        right = vec![Piece::new(2, n.clone(), theme::fg(theme::RED).bg(PANEL))];
-    }
-    let prompt = d.prompt();
-    let hints = d.hints();
-    let badge = Some(e.badge());
-    let foot = match prompt {
-        Some(_) => 1,
-        None => keybar::rows(c.area.width, badge, &hints),
-    };
-    let Some(body) = frame(c, left, &right, foot) else {
-        return;
-    };
-    e.draw(c, drawer::Drawer::beside(body));
-    d.draw(c, body);
-    match prompt {
-        Some((text, cursor)) => keybar::prompt_at(c, bottom, &text, cursor, &[]),
-        None => {
-            keybar::draw_badged(c, bottom, badge, &hints);
+/// A line being typed in the key bar's place, what completes it, and the commands it matches.
+struct Prompt {
+    text: String,
+    cursor: usize,
+    offers: Vec<String>,
+    commands: Vec<(String, &'static str)>,
+    picked: Option<usize>,
+}
+
+/// What shows over any screen: agents to pick from, and the keys.
+#[derive(Default)]
+pub(super) struct Over<'a> {
+    pub pick: Option<&'a mention::Pick>,
+    pub help: Option<&'a mut Help>,
+}
+
+impl Chrome {
+    pub fn editor(e: &Editor) -> Self {
+        let (commands, picked) = e.command_menu();
+        Self {
+            title: e.title(),
+            badge: e.badge(),
+            hints: e.hints(),
+            prompt: e.prompt().map(|(text, cursor)| Prompt {
+                text,
+                cursor,
+                offers: vec![],
+                commands,
+                picked,
+            }),
+            menu: e.pending_menu(),
+            help: e.help_groups(),
         }
     }
-    keybar::menu(c, body, &d.leader_menu());
-    if let Some(h) = help {
-        h.draw(c, body, &drawer::help_groups(d.picker.git));
+
+    pub fn review(r: &Review, shift: bool) -> Self {
+        Self {
+            title: r.title(),
+            badge: ("REV", CYAN),
+            hints: r.hints(shift),
+            prompt: r.prompt().map(|(text, cursor, offers)| Prompt {
+                text,
+                cursor,
+                offers: offers.to_vec(),
+                commands: r.command_menu(),
+                picked: None,
+            }),
+            menu: r.space_menu(),
+            help: r.help_groups(),
+        }
+    }
+
+    /// The same screen with the keys the drawer's.
+    pub fn with_drawer(self, d: &Drawer) -> Self {
+        let (left, right) = self.title;
+        let notice = |n: &String| vec![Piece::new(2, n.clone(), theme::fg(RED).bg(PANEL))];
+        Self {
+            title: (left, d.notice.as_ref().map_or(right, notice)),
+            badge: self.badge,
+            hints: d.hints(),
+            prompt: d.prompt().map(|(text, cursor)| Prompt {
+                text,
+                cursor,
+                offers: vec![],
+                commands: vec![],
+                picked: None,
+            }),
+            menu: d.leader_menu(),
+            help: drawer::help_groups(d.picker.git),
+        }
+    }
+
+    /// Draws `body` inside it, then what's `over` them.
+    pub fn draw(self, c: &mut Canvas, over: Over, body: impl FnOnce(&mut Canvas, Rect)) {
+        let bottom = c.area.bottom().saturating_sub(1);
+        let badge = Some(self.badge);
+        let foot = match self.prompt {
+            Some(_) => 1,
+            None => keybar::rows(c.area.width, badge, &self.hints),
+        };
+        let (left, right) = self.title;
+        let Some(area) = frame(c, left, &right, foot) else {
+            return;
+        };
+        body(c, area);
+        if let Some(p) = self.prompt {
+            keybar::prompt_at(c, bottom, &p.text, p.cursor, &p.offers);
+            keybar::menu_picked(c, area, &p.commands, p.picked);
+            return;
+        }
+        keybar::draw_badged(c, bottom, badge, &self.hints);
+        keybar::menu(c, area, &self.menu);
+        if let Some(pick) = over.pick {
+            keybar::menu(c, area, &pick.menu());
+        }
+        if let Some(h) = over.help {
+            h.draw(c, area, &self.help);
+        }
     }
 }

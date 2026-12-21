@@ -182,7 +182,7 @@ impl Editor {
         let keys = keymap::after(&pending, self.keys.mode == Mode::Select);
         for (k, label) in keys.into_iter().filter(|(k, _)| {
             let seq = format!("{pending} {k}");
-            (!self.previewing() || super::preview_has_key(&seq)) && self.has_key(&seq)
+            (!self.previewing() || super::rendered::has_key(&seq)) && self.has_key(&seq)
         }) {
             // Keys for the same thing share a line.
             match menu.last_mut() {

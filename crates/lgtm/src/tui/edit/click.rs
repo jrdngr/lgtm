@@ -1,9 +1,9 @@
 //! The mouse over the text: a click puts the cursor there, a double click selects the word
 //! and a drag selects, in any mode, scrolling at the text's top and bottom rows.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
-
 use std::time::Instant;
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 
 use super::Editor;
 use crate::edit::buffer::Sel;
@@ -116,4 +116,98 @@ impl Editor {
             _ => {}
         }
     }
+}
+
+impl Editor {
+    /// A click in the sidebar opens a file or a folder, and the wheel scrolls it. Over the
+    /// text the wheel scrolls the view three lines a notch, the cursor moving only to stay in
+    /// its margin, unless there's a selection to keep. Without word wrap, a sideways or
+    /// Shift-wheel scrolls three columns a notch, the cursor staying put. A click or a drag
+    /// moves the cursor or selects, and a Shift- or Alt-click stretches the selection.
+    pub fn mouse(&mut self, ev: ratatui::crossterm::event::MouseEvent) {
+        use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+        if self.finder.is_some() {
+            return;
+        }
+        if matches!(
+            ev.kind,
+            MouseEventKind::Down(_)
+                | MouseEventKind::ScrollDown
+                | MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollLeft
+                | MouseEventKind::ScrollRight
+        ) {
+            self.close_menu();
+        }
+        if !self.sidebar.contains(ev.column, ev.row)
+            && let Some(p) = self.open.get_mut(self.cur).and_then(|o| o.preview.as_mut())
+        {
+            match ev.kind {
+                MouseEventKind::ScrollDown => p.scroll(3),
+                MouseEventKind::ScrollUp => p.scroll(-3),
+                MouseEventKind::Down(MouseButton::Left)
+                    if let Some(url) = p.link_at(ev.column, ev.row) =>
+                {
+                    open_link(url);
+                }
+                kind => p.mouse(kind, ev.column, ev.row, extends(ev.modifiers)),
+            }
+            return;
+        }
+        if !self.sidebar.contains(ev.column, ev.row) || self.drag_from.is_some() {
+            if let Some(by) = crate::tui::wheel::sideways(ev) {
+                return self.scroll_side(by);
+            }
+            let by = match ev.kind {
+                MouseEventKind::ScrollDown => 3,
+                MouseEventKind::ScrollUp => -3,
+                kind => {
+                    let extend = extends(ev.modifiers);
+                    return self.text_mouse(kind, ev.column, ev.row, extend);
+                }
+            };
+            // A selection stays put while the view moves over the text.
+            let keep = self.keys.mode == Mode::Select
+                || self.drag_from.is_some()
+                || self
+                    .open
+                    .get(self.cur)
+                    .is_some_and(|o| o.buf.sel.anchor != o.buf.sel.head);
+            self.scroll_by(by, keep);
+            if keep && let Some(o) = self.open.get_mut(self.cur) {
+                o.loose = true;
+            }
+            return;
+        }
+        match ev.kind {
+            MouseEventKind::ScrollDown => self.sidebar.scroll(3),
+            MouseEventKind::ScrollUp => self.sidebar.scroll(-3),
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let crate::tui::files::Outcome::Open(path) = self.sidebar.click(ev.row) {
+                    self.in_sidebar = false;
+                    if let Err(e) = self.open(&path, 0) {
+                        self.notice = Some(format!("couldn't open {path}: {e}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether a click with `mods` stretches the selection: Shift, or Alt where the terminal keeps
+/// Shift-clicks for its own selection.
+fn extends(mods: ratatui::crossterm::event::KeyModifiers) -> bool {
+    use ratatui::crossterm::event::KeyModifiers;
+    mods.intersects(KeyModifiers::ALT | KeyModifiers::SHIFT)
+}
+
+/// Opens a link from a preview: a web address in the browser, else a path from the
+/// workspace in whatever opens it.
+fn open_link(url: &str) {
+    let _ = std::process::Command::new("open")
+        .arg(url)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }

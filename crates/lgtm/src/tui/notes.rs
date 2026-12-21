@@ -7,8 +7,7 @@ use ratatui::layout::Rect;
 
 use super::edit::{Editor, Outcome};
 use super::paint::Canvas;
-use super::theme::{ACCENT, CYAN, HAIR};
-use super::{frame, keybar};
+use super::theme::{ACCENT, HAIR};
 
 pub struct Notes {
     pub editor: Editor,
@@ -132,69 +131,6 @@ impl super::App {
             Outcome::None | Outcome::Review(..) | Outcome::Issues => {}
         }
         false
-    }
-}
-
-impl super::App {
-    /// The review with the notes over its file list's side.
-    pub(super) fn draw_review_with_notes(&mut self, c: &mut Canvas) {
-        let (Some(r), Some(n)) = (self.review.as_mut(), self.notes.as_mut()) else {
-            return;
-        };
-        let bottom = c.area.bottom().saturating_sub(1);
-        let (left, right) = r.title();
-        if !n.focused {
-            let hints = r.hints(self.shift);
-            let badge = Some(("REV", CYAN));
-            let prompt = r.prompt().map(|(t, at, o)| (t, at, o.to_vec()));
-            let foot = match prompt {
-                Some(_) => 1,
-                None => keybar::rows(c.area.width, badge, &hints),
-            };
-            let Some(body) = frame::frame(c, left, &right, foot) else {
-                return;
-            };
-            draw_beside(c, n, body, |c, rest| r.draw_diff_only(c, rest));
-            if let Some((text, cursor, offers)) = prompt {
-                keybar::prompt_at(c, bottom, &text, cursor, &offers);
-                keybar::menu(c, body, &r.command_menu());
-                return;
-            }
-            keybar::draw_badged(c, bottom, badge, &hints);
-            keybar::menu(c, body, &r.space_menu());
-            if let Some(pick) = &self.agent_pick {
-                keybar::menu(c, body, &pick.menu());
-            }
-            if let Some(h) = self.help.as_mut() {
-                h.draw(c, body, &r.help_groups());
-            }
-            return;
-        }
-        let e = &n.editor;
-        let (prompt, badge, hints) = (e.prompt(), Some(e.badge()), e.hints());
-        let (pending, groups) = (e.pending_menu(), e.help_groups());
-        let foot = match prompt {
-            Some(_) => 1,
-            None => keybar::rows(c.area.width, badge, &hints),
-        };
-        let Some(body) = frame::frame(c, left, &e.title().1, foot) else {
-            return;
-        };
-        draw_beside(c, n, body, |c, rest| r.draw_diff_only(c, rest));
-        if let Some((text, cursor)) = prompt {
-            keybar::prompt_at(c, bottom, &text, cursor, &[]);
-            let (menu, picked) = n.editor.command_menu();
-            keybar::menu_picked(c, body, &menu, picked);
-            return;
-        }
-        keybar::draw_badged(c, bottom, badge, &hints);
-        keybar::menu(c, body, &pending);
-        if let Some(pick) = &self.agent_pick {
-            keybar::menu(c, body, &pick.menu());
-        }
-        if let Some(h) = self.help.as_mut() {
-            h.draw(c, body, &groups);
-        }
     }
 }
 
