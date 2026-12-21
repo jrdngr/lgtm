@@ -35,6 +35,8 @@ pub struct Row {
     pub version: u64,
     /// Selected columns, inclusive.
     pub selection: Option<(u16, u16)>,
+    /// Its text goes on in the next row, as it was too long for this one.
+    pub wrapped: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +104,7 @@ impl Snapshotter {
         let mut y = 0;
         while let Some(row) = rows.next() {
             let Some(line) = lines.get_mut(y) else { break };
+            line.wrapped = row.raw_row()?.is_wrapped()?;
             line.selection = row.selection()?.map(|s| (s.start_x, s.end_x));
             if full || row.dirty()? {
                 line.runs.clear();
@@ -192,9 +195,35 @@ fn same_style(a: &Run, b: &Run) -> bool {
         == (b.fg, b.bg, b.bold, b.italic, b.faint, b.underline, b.strike)
 }
 
+impl Frame {
+    /// The text around column `x` of row `y`, with the rows it wraps over joined, and the
+    /// index of the char there.
+    pub fn line_at(&self, x: u16, y: usize) -> Option<(String, usize)> {
+        let mut at = self.rows.get(y)?.char_index(x)?;
+        let first = (0..y)
+            .rev()
+            .take_while(|&i| self.rows[i].wrapped)
+            .last()
+            .unwrap_or(y);
+        let mut text = String::new();
+        for (i, row) in self.rows.iter().enumerate().skip(first) {
+            let part = row.text();
+            if i < y {
+                at += part.chars().count();
+            }
+            text.push_str(&part);
+            if !row.wrapped {
+                break;
+            }
+        }
+        text.truncate(text.trim_end().len());
+        Some((text, at))
+    }
+}
+
 impl Row {
-    /// The row as text, with gaps between runs filled with spaces.
-    pub fn text(&self) -> String {
+    /// The row as text out to its last cell, with gaps between runs filled with spaces.
+    fn text(&self) -> String {
         let mut out = String::new();
         let mut col = 0;
         for run in &self.runs {
@@ -205,7 +234,7 @@ impl Row {
             out.push_str(&run.text);
             col = run.col + run.cells;
         }
-        out.trim_end().to_owned()
+        out
     }
 
     /// The index in `text()` of the char drawn in column `col`.
@@ -261,7 +290,7 @@ mod tests {
     #[test]
     fn rows_read_back_as_text() {
         let f = frame(b"ab \x1b[1mcd\x1b[0m  e");
-        assert_eq!(f.rows[0].text(), "ab cd  e");
+        assert_eq!(f.rows[0].text().trim_end(), "ab cd  e");
     }
 
     #[test]
@@ -304,5 +333,19 @@ mod tests {
         assert!(run.bg.is_some_and(|bg| bg != f.bg));
         let c = f.cursor.unwrap();
         assert_eq!((c.x, c.y), (2, 1));
+    }
+
+    #[test]
+    fn a_wrapped_line_reads_whole_from_any_of_its_rows() {
+        let f = frame(b"see http://a.co/bcdefg ok");
+        let (text, at) = f.line_at(0, 1).unwrap();
+        assert_eq!(text, "see http://a.co/bcdefg ok");
+        assert_eq!(text.chars().nth(at), Some('/'));
+        assert_eq!(f.line_at(5, 0).unwrap().0, text);
+        // A row that ends in a space keeps its last word apart from the next.
+        assert_eq!(
+            frame(b"some words and").line_at(0, 1).unwrap().0,
+            "some words and"
+        );
     }
 }

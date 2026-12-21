@@ -187,8 +187,21 @@ impl TermView {
     fn link_at(&mut self, pos: Point<Pixels>) -> Option<Link> {
         let (x, y) = self.cell_at(pos)?;
         let frame = self.snap.get_mut().frame(&self.vt).ok()?;
-        let row = frame.rows.get(y as usize)?;
-        links::at(&row.text(), row.char_index(x)?)
+        let (line, at) = frame.line_at(x, y as usize)?;
+        self.hyperlink(x, y).or_else(|| links::at(&line, at))
+    }
+
+    /// The link the program gave the text at (`x`, `y`), when it's one to a page.
+    fn hyperlink(&self, x: u16, y: u16) -> Option<Link> {
+        let (x, y) = self.screen_point((x, y));
+        let cell = self
+            .vt
+            .grid_ref(VtPoint::Screen(PointCoordinate { x, y }))
+            .ok()?;
+        let mut buf = [0; 2048];
+        let len = cell.hyperlink_uri(&mut buf).ok()?;
+        let uri = std::str::from_utf8(buf.get(..len)?).ok()?;
+        links::is_url(uri).then(|| Link::Url(uri.to_owned()))
     }
 
     pub(super) fn screen_point(&self, (x, y): (u16, u16)) -> (u16, u32) {

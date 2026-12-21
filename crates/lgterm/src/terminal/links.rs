@@ -7,6 +7,10 @@ pub enum Link {
     File(String, Option<u32>),
 }
 
+pub fn is_url(s: &str) -> bool {
+    s.starts_with("http://") || s.starts_with("https://")
+}
+
 /// The link in `line` around character `col`, if there is one.
 pub fn at(line: &str, col: usize) -> Option<Link> {
     let chars: Vec<char> = line.chars().collect();
@@ -25,7 +29,7 @@ pub fn at(line: &str, col: usize) -> Option<Link> {
     let end = (col..chars.len()).take_while(|i| !stop(chars[*i])).last()? + 1;
     let word: String = chars[start..end].iter().collect();
     let word = word.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-    if word.starts_with("http://") || word.starts_with("https://") {
+    if is_url(word) {
         return Some(Link::Url(word.to_owned()));
     }
     let mut parts = word.splitn(3, ':');
