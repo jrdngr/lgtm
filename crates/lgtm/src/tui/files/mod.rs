@@ -52,6 +52,12 @@ impl Row {
     }
 }
 
+/// Whether `path` is `under` or in it.
+pub fn is_in(path: &str, under: &str) -> bool {
+    path.strip_prefix(under)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 pub enum Outcome {
     None,
     Open(String),
@@ -230,13 +236,31 @@ impl FileTree {
         self.rebuild();
     }
 
-    /// Takes the file `path` out, as one just removed.
+    /// Takes the file or folder `path` out, as one just removed.
     pub fn remove(&mut self, path: &str) {
-        let before = self.paths.len();
-        self.paths.retain(|p| p != path);
-        if self.paths.len() != before {
-            self.rebuild();
-        }
+        self.paths.retain(|p| !is_in(p, path));
+        self.dirs.retain(|p| !is_in(p, path));
+        self.rebuild();
+    }
+
+    /// How many files are in the folder `path`, or 1 for a file.
+    pub fn count_in(&self, path: &str) -> usize {
+        self.paths.iter().filter(|p| is_in(p, path)).count()
+    }
+
+    /// Takes that the file or folder `from` moved to `to`, with what's in it.
+    pub fn moved(&mut self, from: &str, to: &str) {
+        let now = |p: &String| match is_in(p, from) {
+            true => format!("{to}{}", &p[from.len()..]),
+            false => p.clone(),
+        };
+        self.paths = self.paths.iter().map(now).collect();
+        self.paths.sort();
+        self.dirs = self.dirs.iter().map(now).collect();
+        self.open = self.open.iter().map(now).collect();
+        self.ignored = self.ignored.iter().map(now).collect();
+        self.unread = self.unread.iter().map(now).collect();
+        self.rebuild();
     }
 
     pub fn selected(&self) -> Option<&str> {

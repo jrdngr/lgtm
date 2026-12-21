@@ -504,7 +504,7 @@ fn space_f_moves_to_the_file_tree_where_folders_open_and_enter_opens_a_file() {
     press(&mut e, "lj");
     assert_eq!(e.sidebar.selected(), Some("b/c.txt"));
     // Keys that edit text do nothing here.
-    press(&mut e, "d");
+    press(&mut e, "x");
     press(&mut e, "<ret>");
     assert_eq!(e.current().map(|b| b.name.as_str()), Some("b/c.txt"));
     assert_eq!(e.open[0].buf.text.to_string(), "one\n");

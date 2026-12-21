@@ -124,6 +124,8 @@ impl Editor {
                 ("← →", "close, open", false),
                 ("Enter", "open", false),
                 ("n", "new file", false),
+                ("r", "move", false),
+                ("d", "delete", false),
                 ("space", "menu", false),
                 (":", "command", false),
             ];

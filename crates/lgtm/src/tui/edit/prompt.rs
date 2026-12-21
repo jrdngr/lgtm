@@ -21,6 +21,10 @@ pub enum Line {
     Overwrite,
     /// A new file's path from the root, starting at the sidebar's folder.
     New,
+    /// Where to move the tree's file or folder, from the root.
+    Move,
+    /// Whether to delete the file or folder the line holds: y, or anything else for no.
+    Delete,
 }
 
 impl Line {
@@ -28,11 +32,18 @@ impl Line {
     fn pattern(self) -> bool {
         matches!(self, Line::Search | Line::Matches { .. })
     }
+
+    /// Whether it asks for y or n.
+    fn asks(self) -> bool {
+        matches!(self, Line::Overwrite | Line::Delete)
+    }
 }
 
 pub struct Prompt {
     pub line: Line,
     pub input: Input,
+    /// The path in the tree it's about.
+    pub about: String,
     /// The selections and the view's first line and column before a pattern, which its
     /// matches show in place of as it's typed, and which Esc brings back.
     pub before: Option<(Sel, Vec<Sel>, (usize, usize))>,
@@ -49,6 +60,7 @@ impl Prompt {
         Self {
             line,
             input: Input::default(),
+            about: String::new(),
             before: None,
             back: None,
             register: false,
@@ -89,7 +101,7 @@ impl Editor {
         match line {
             Line::Command => Some(&mut self.history.commands),
             Line::Search | Line::Matches { .. } => Some(&mut self.history.patterns),
-            Line::New | Line::Overwrite => None,
+            Line::New | Line::Overwrite | Line::Move | Line::Delete => None,
         }
     }
 
@@ -105,6 +117,14 @@ impl Editor {
                     true => self.write_note_to(&name),
                     false => self.write_as(&name),
                 }
+            }
+            return Outcome::None;
+        }
+        if p.line == Line::Delete {
+            let path = std::mem::take(&mut p.about);
+            self.prompt = None;
+            if key.code == KeyCode::Char('y') {
+                self.delete_path(&path);
             }
             return Outcome::None;
         }
@@ -151,7 +171,7 @@ impl Editor {
 
     /// Types `text` into the line at its cursor, all on one line.
     pub(super) fn type_in(&mut self, text: &str) {
-        let Some(p) = self.prompt.as_mut().filter(|p| p.line != Line::Overwrite) else {
+        let Some(p) = self.prompt.as_mut().filter(|p| !p.line.asks()) else {
             return;
         };
         p.input.insert(&text.replace(['\n', '\r'], " "));
@@ -258,7 +278,8 @@ impl Editor {
                 }
             }
             Line::New => self.new_file(text.trim()),
-            Line::Overwrite => {}
+            Line::Move => self.move_path(&p.about, text.trim()),
+            Line::Overwrite | Line::Delete => {}
         }
         Outcome::None
     }
@@ -297,7 +318,7 @@ impl Editor {
             Line::Matches { split } => {
                 let _ = self.keys.select_matches(&mut open.buf, &text, split);
             }
-            Line::Command | Line::New | Line::Overwrite => {}
+            Line::Command | Line::New | Line::Move | Line::Overwrite | Line::Delete => {}
         }
     }
 
@@ -310,8 +331,12 @@ impl Editor {
             Line::Matches { split: false } => "select: ",
             Line::Matches { split: true } => "split: ",
             Line::New => "new: ",
-            Line::Overwrite => {
-                let text = format!("Overwrite {}? y/n", p.input.text());
+            Line::Move => "move: ",
+            Line::Overwrite | Line::Delete => {
+                let text = match p.line {
+                    Line::Delete => self.delete_question(&p.about),
+                    _ => format!("Overwrite {}? y/n", p.input.text()),
+                };
                 let end = text.chars().count();
                 return Some((text, end));
             }

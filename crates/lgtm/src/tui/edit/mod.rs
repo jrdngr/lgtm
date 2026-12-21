@@ -32,6 +32,7 @@ mod signature;
 mod split;
 #[cfg(test)]
 mod tests;
+mod tree_edits;
 
 use scroll::Place;
 pub use split::FLAG as SPLIT_FLAG;
@@ -111,6 +112,14 @@ impl Open {
             resolve_asked: false,
             preview: None,
         }
+    }
+
+    /// Takes that its file moved to `name` under `root`.
+    fn moved(&mut self, root: &Path, name: String) {
+        self.buf.path = root.join(&name);
+        self.buf.name = name;
+        self.real = std::fs::canonicalize(&self.buf.path).unwrap_or(self.buf.path.clone());
+        self.derived = Derived::default();
     }
 
     /// Brings what's worked out from the text up to it.
@@ -439,6 +448,11 @@ impl Editor {
             resolve::help_groups()
         } else if self.previewing() {
             help::preview_groups()
+        } else if self.in_sidebar {
+            [help::tree_group()]
+                .into_iter()
+                .chain(help::groups())
+                .collect()
         } else {
             help::groups()
         }

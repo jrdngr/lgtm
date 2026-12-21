@@ -48,6 +48,8 @@ impl Editor {
                 self.open_prompt(prompt::Line::New);
                 return;
             }
+            KeyCode::Char('r') if !ctrl => return self.ask_move(),
+            KeyCode::Char('d') => return self.ask_delete(),
             code @ (KeyCode::Up
             | KeyCode::Down
             | KeyCode::Left

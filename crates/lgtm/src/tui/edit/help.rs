@@ -144,6 +144,25 @@ const MORE: &[(&str, &str)] = &[
     ("S-tab", "markdown table cell, footnote"),
 ];
 
+/// The keys while the file tree has them.
+pub fn tree_group() -> Group {
+    Group::new(
+        "File tree",
+        &[
+            ("j k", "move"),
+            ("h l", "close, open folder"),
+            ("Enter", "open"),
+            ("C-d C-u", "page down, up"),
+            ("g G", "top, bottom"),
+            ("n", "new file"),
+            ("r", "move, rename"),
+            ("d", "delete"),
+            ("C-w < >", "width"),
+            ("Esc", "back to the text"),
+        ],
+    )
+}
+
 /// The keys while a markdown file shows rendered.
 pub fn preview_groups() -> Vec<Group> {
     vec![Group::new(
