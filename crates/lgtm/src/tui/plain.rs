@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, Sender};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 
 use super::load::Msg;
 use super::notes::Notes;
@@ -79,8 +79,8 @@ pub fn run(root: PathBuf, file: Option<(String, u32)>, issues: bool) -> i32 {
             if let Some(p) = pane.as_mut().filter(|_| on_issues) {
                 p.tick();
             }
-            if event::poll(Duration::from_millis(50))? {
-                match event::read()? {
+            for ev in term::events()? {
+                match ev {
                     Event::Key(key) if term::is_shift(&key) => {}
                     Event::Key(key) if key.kind != KeyEventKind::Release && on_issues => {
                         let key = term::plain(key);

@@ -3,6 +3,9 @@
 //! mouse is captured for clicks and the wheel, and pastes come as one event.
 
 use std::io::stdout;
+use std::panic;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ratatui::DefaultTerminal;
@@ -17,34 +20,54 @@ use ratatui::crossterm::terminal::supports_keyboard_enhancement;
 
 pub struct Term {
     pub terminal: DefaultTerminal,
-    enhanced: bool,
 }
+
+/// Whether the kitty keyboard protocol is on.
+static ENHANCED: AtomicBool = AtomicBool::new(false);
+/// What other threads panicked with while the UI was up, for once it's down.
+static PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 impl Term {
     pub fn start() -> Self {
+        let before = panic::take_hook();
         let terminal = ratatui::init();
+        // Over ratatui's own hook, which only leaves its screen and raw mode, and does so for
+        // panics the UI outlives.
+        let ui = std::thread::current().id();
+        panic::set_hook(Box::new(move |info| {
+            if std::thread::current().id() == ui {
+                release();
+                before(info);
+            } else if let Ok(mut panics) = PANICS.lock() {
+                panics.push(info.to_string());
+            }
+        }));
         let _ = execute!(stdout(), EnableMouseCapture, EnableBracketedPaste);
         // The cursor shows only in insert mode, as a blinking bar in the text's color.
         let _ = execute!(stdout(), SetCursorStyle::BlinkingBar);
         print!("\x1b]12;#d4d4d4\x07");
-        Self {
-            terminal,
-            enhanced: enhance(),
-        }
-    }
-
-    fn release(&self) {
-        let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
-        let _ = execute!(stdout(), SetCursorStyle::DefaultUserShape);
-        print!("\x1b]112\x07");
-        if self.enhanced {
-            let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
-        }
-        ratatui::restore();
+        ENHANCED.store(enhance(), Ordering::Relaxed);
+        Self { terminal }
     }
 
     pub fn stop(self) {
-        self.release();
+        release();
+    }
+}
+
+/// Gives the terminal back as it was, then says what went wrong behind the UI.
+fn release() {
+    let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
+    let _ = execute!(stdout(), SetCursorStyle::DefaultUserShape);
+    print!("\x1b]112\x07");
+    if ENHANCED.swap(false, Ordering::Relaxed) {
+        let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
+    }
+    ratatui::restore();
+    if let Ok(mut panics) = PANICS.lock() {
+        for p in panics.drain(..) {
+            eprintln!("lgtm: {p}");
+        }
     }
 }
 
