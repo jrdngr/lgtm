@@ -7,7 +7,7 @@ use gpui::{Context, Window};
 use serde::{Deserialize, Serialize};
 
 use super::Workspace;
-use crate::agents::Kind;
+use crate::agents::{Hint, Kind};
 use crate::model::{SplitId, Tab, TermId};
 
 /// How a terminal was opened, to open it the same way again.
@@ -77,7 +77,7 @@ impl Workspace {
         self.spawn(term, &cwd, &argv, window, cx)
             .map_err(|e| format!("can't start terminal: {e:#}"))?;
         if let Some(t) = self.terms.get_mut(&term) {
-            t.hint = launch.kind;
+            t.hint = launch.kind.map(Hint::first);
             t.launch = Some(launch);
         }
         if self.model.term() == Some(term) {

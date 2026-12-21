@@ -7,7 +7,7 @@ use gpui::{App, Context, Entity, Subscription, Window};
 
 use super::Workspace;
 use super::menu::For;
-use crate::agents::{Env, Kind, Seen};
+use crate::agents::{Env, Hint, Kind, Seen};
 use crate::model::{Space, Split, Tab, TermId};
 use crate::procinfo;
 use crate::terminal::{TermEvent, TermView};
@@ -28,9 +28,8 @@ pub struct Info {
 pub struct Term {
     pub view: Entity<TermView>,
     pub info: Info,
-    /// The agent it was started for, which counts when what runs can't be told apart, like a
-    /// wrapper the user's command runs it through.
-    pub hint: Option<Kind>,
+    /// The agent it was started for.
+    pub hint: Option<Hint>,
     /// The program's title.
     pub title: String,
     /// The folder the view knows the shell is in.
@@ -162,9 +161,12 @@ impl Workspace {
             let view = term.view.read(cx);
             let pid = view.foreground_pid();
             let process = pid.and_then(procinfo::name);
-            // A terminal opened for an agent starts with the agent, not a shell, so its first
-            // process being in front means the agent is.
-            let shell_foreground = pid.is_some() && pid == view.shell_pid() && term.hint.is_none();
+            let shell_foreground = pid.is_some()
+                && pid == view.shell_pid()
+                && term.hint.is_none_or(|h| h.over_shell());
+            if pid.is_some() && !term.hint.as_mut().is_none_or(|h| h.holds(shell_foreground)) {
+                term.hint = None;
+            }
             let kind = process
                 .as_deref()
                 .and_then(Kind::from_process)
@@ -172,7 +174,10 @@ impl Workspace {
                     let (exe, argv) = procinfo::command(pid.filter(|_| !shell_foreground)?)?;
                     Kind::from_command(&exe, &argv)
                 })
-                .or(term.hint.filter(|_| pid.is_some() && !shell_foreground));
+                .or(term
+                    .hint
+                    .filter(|_| pid.is_some() && !shell_foreground)
+                    .map(|h| h.kind));
             let lgtm = pid
                 .filter(|_| process.as_deref() == Some("lgtm"))
                 .and_then(procinfo::command)

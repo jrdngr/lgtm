@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::Launch;
 use super::Workspace;
-use crate::agents::{Kind, launch};
+use crate::agents::{Hint, Kind, launch};
 use crate::ipc::{Incoming, Place, Reply, Request};
 use crate::model::{Axis, Model, Tab, TermId};
 
@@ -178,7 +178,7 @@ impl Workspace {
                         self.model.set_name(id, name.trim().to_owned());
                     }
                     if let Some(t) = self.terms.get_mut(&id) {
-                        t.hint = kind;
+                        t.hint = kind.map(Hint::first);
                     }
                     Reply::Ok(id.to_string())
                 }
@@ -263,7 +263,7 @@ impl Workspace {
         if let Ok(id) = self.open(None, Place::Tab, None, &argv, true, window, cx) {
             let cwd = self.cwd_of(Tab::Term(id));
             if let Some(t) = self.terms.get_mut(&id) {
-                t.hint = Some(kind);
+                t.hint = Some(Hint::first(kind));
                 t.launch = Some(Launch {
                     kind: Some(kind),
                     cwd,

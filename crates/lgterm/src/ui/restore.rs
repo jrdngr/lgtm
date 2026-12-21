@@ -6,7 +6,7 @@ use std::time::Duration;
 use gpui::{Context, Window};
 
 use super::{Workspace, sidebar};
-use crate::agents::{Kind, launch};
+use crate::agents::{Hint, Kind, launch};
 use crate::model::TermId;
 use crate::state::{SavedTerm, State};
 
@@ -105,7 +105,7 @@ impl Workspace {
         let command = self.settings.agent_command(kind);
         self.type_line(term, &kind.resume(command, session), cx);
         if let Some(t) = self.terms.get_mut(&term) {
-            t.hint = Some(kind);
+            t.hint = Some(Hint::typed(kind));
         }
     }
 

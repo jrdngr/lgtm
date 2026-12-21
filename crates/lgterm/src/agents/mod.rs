@@ -2,6 +2,7 @@
 //! on them. This decides; the window carries out the effects.
 
 mod background;
+pub mod hint;
 pub mod kind;
 pub mod launch;
 pub mod messages;
@@ -18,6 +19,7 @@ use lgterm_proto::Reply;
 use serde_json::{Value, json};
 
 use crate::model::TermId;
+pub use hint::Hint;
 pub use kind::Kind;
 pub use messages::Message;
 pub use questions::{Question, Response};
