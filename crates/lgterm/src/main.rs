@@ -10,6 +10,7 @@ mod ipc;
 mod model;
 mod procinfo;
 mod procs;
+mod saved;
 mod settings;
 mod space_colors;
 mod state;

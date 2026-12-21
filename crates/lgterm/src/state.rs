@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::agents::{Kind, Message, Question};
 use crate::model::legacy::OldModel;
 use crate::model::{Model, Tab, TermId};
+use crate::saved::{self, Loaded};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SavedTerm {
@@ -81,8 +82,11 @@ impl State {
         }
     }
 
-    pub fn load() -> Option<State> {
-        Self::parse(&std::fs::read(path()?).ok()?)
+    pub fn load() -> Loaded<State> {
+        match path() {
+            Some(p) => saved::load(&p, Self::parse),
+            None => Loaded::default(),
+        }
     }
 
     fn parse(bytes: &[u8]) -> Option<State> {

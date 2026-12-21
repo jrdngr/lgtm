@@ -1,6 +1,7 @@
 //! Alerts shown inside the window, in the bottom right corner of the agent's space (or of the
-//! window when its space isn't shown), until clicked, closed, or timed out.
+//! focused space when its space isn't shown), until clicked, closed, or timed out.
 
+use std::path::Path;
 use std::time::Duration;
 
 use gpui::{
@@ -15,12 +16,13 @@ use crate::theme;
 
 /// How long a toast stays up.
 const SHOWN_FOR: Duration = Duration::from_secs(8);
-/// The most toasts shown at once; older ones go first.
+/// The most toasts shown at once beside questions; older ones go first.
 const MAX: usize = 4;
 
 pub(super) struct Toast {
     id: u64,
-    term: TermId,
+    /// The agent it's about, or the window itself.
+    term: Option<TermId>,
     status: Status,
     title: String,
     body: String,
@@ -37,7 +39,7 @@ impl Workspace {
         body: String,
         cx: &mut Context<Self>,
     ) {
-        self.push_toast(term, status, title, body, false, cx);
+        self.push_toast(Some(term), status, title, body, false, cx);
     }
 
     /// A toast for a new question from the agent in `term`.
@@ -48,7 +50,7 @@ impl Workspace {
         body: String,
         cx: &mut Context<Self>,
     ) {
-        self.push_toast(term, Status::Done, title, body, true, cx);
+        self.push_toast(Some(term), Status::Done, title, body, true, cx);
     }
 
     /// A toast for an answer that couldn't go to the agent in question `id`'s terminal.
@@ -61,13 +63,25 @@ impl Workspace {
     ) {
         if let Some(q) = self.agents.questions.iter().find(|q| q.id == id) {
             let term = q.term;
-            self.push_toast(term, Status::Blocked, title, error, false, cx);
+            self.push_toast(Some(term), Status::Blocked, title, error, false, cx);
         }
+    }
+
+    /// Says a file lgterm couldn't read is now at `kept`, until closed.
+    pub(super) fn toast_unreadable(&mut self, kept: &Path, cx: &mut Context<Self>) {
+        let name = |p: &Path| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let title = format!("Can't read {}", name(&kept.with_extension("")));
+        self.push_toast(None, Status::Blocked, title, name(kept), false, cx);
     }
 
     fn push_toast(
         &mut self,
-        term: TermId,
+        term: Option<TermId>,
         status: Status,
         title: String,
         body: String,
@@ -76,7 +90,9 @@ impl Workspace {
     ) {
         self.toast_id += 1;
         let id = self.toast_id;
-        self.toasts.retain(|t| t.term != term);
+        // An agent's newest status replaces its last, and its questions stack.
+        self.toasts
+            .retain(|t| t.ask || ask || term.is_none() || t.term != term);
         self.toasts.push(Toast {
             id,
             term,
@@ -85,15 +101,20 @@ impl Workspace {
             body,
             ask,
         });
-        if self.toasts.len() > MAX {
-            self.toasts.remove(0);
+        if self.toasts.iter().filter(|t| !t.ask).count() > MAX
+            && let Some(i) = self.toasts.iter().position(|t| !t.ask)
+        {
+            self.toasts.remove(i);
+        }
+        cx.notify();
+        if term.is_none() {
+            return;
         }
         cx.spawn(async move |w, cx| {
             cx.background_executor().timer(SHOWN_FOR).await;
             let _ = w.update(cx, |w, cx| w.close_toast(id, cx));
         })
         .detach();
-        cx.notify();
     }
 
     fn close_toast(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -104,10 +125,14 @@ impl Workspace {
         }
     }
 
-    /// The space a toast shows in: its agent's, when the window shows that space.
-    fn toast_space(&self, term: TermId) -> Option<SpaceId> {
-        let space = self.model.locate(term.into())?.space;
-        self.model.layout().slot_of(space).map(|_| space)
+    /// The space a toast shows in: its agent's, when the window shows that space, else the
+    /// focused one, so toasts never cover each other.
+    fn toast_space(&self, term: Option<TermId>) -> Option<SpaceId> {
+        let layout = self.model.layout();
+        term.and_then(|t| self.model.locate(t.into()))
+            .map(|at| at.space)
+            .filter(|&space| layout.slot_of(space).is_some())
+            .or(layout.slot().space)
     }
 
     /// The toasts for `space`'s bottom right corner, or with None, the window's.
@@ -144,6 +169,9 @@ impl Workspace {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |w, _, window, cx| {
                     w.close_toast(id, cx);
+                    let Some(term) = term else {
+                        return;
+                    };
                     w.model.focus_term(term);
                     w.focus_current(window, cx);
                     if ask {

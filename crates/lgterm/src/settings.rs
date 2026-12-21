@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agents::Kind;
 use crate::fonts::Fonts;
+use crate::saved::{self, Loaded};
 use crate::theme;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,11 +79,11 @@ impl Settings {
         }
     }
 
-    pub fn load() -> Self {
-        path()
-            .and_then(|p| std::fs::read(p).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+    pub fn load() -> Loaded<Self> {
+        match path() {
+            Some(p) => saved::load(&p, |b| serde_json::from_slice(b).ok()),
+            None => Loaded::default(),
+        }
     }
 
     pub fn save(&self) {

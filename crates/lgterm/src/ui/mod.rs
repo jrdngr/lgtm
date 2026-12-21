@@ -122,7 +122,8 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let settings = Settings::load();
+        let loaded = Settings::load();
+        let settings = loaded.value.unwrap_or_default();
         cx.set_global(FontSize(settings.font_size));
         cx.set_global(OptionAsAlt(settings.option_as_alt));
         theme::set_font_size(settings.font_size);
@@ -170,7 +171,11 @@ impl Workspace {
             _server: None,
         };
         this.listen(window, cx);
-        match State::load().filter(|_| this.settings.restore) {
+        let state = State::load();
+        for kept in [loaded.set_aside, state.set_aside].into_iter().flatten() {
+            this.toast_unreadable(&kept, cx);
+        }
+        match state.value.filter(|_| this.settings.restore) {
             Some(state) => this.restore(state, window, cx),
             None => {
                 let _ = this.spawn(first, &cwd, &[], window, cx);
