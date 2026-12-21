@@ -1,6 +1,7 @@
 //! Saving files: over one something else wrote only when told to, and to another path.
 
 use super::Editor;
+use super::derived::Derived;
 use super::prompt::Line;
 
 impl Editor {
@@ -148,8 +149,7 @@ impl Editor {
             o.real = o.buf.path.canonicalize().unwrap_or(o.buf.path.clone());
             o.buf.base = None;
             o.base_asked = false;
-            o.marks = None;
-            o.colors = None;
+            o.derived = Derived::default();
         }
     }
 }

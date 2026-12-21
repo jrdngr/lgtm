@@ -1,6 +1,7 @@
 //! An open file: its text, its selection, what's on disk, and its undo history.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use ropey::Rope;
@@ -88,7 +89,7 @@ impl Change {
 }
 
 /// The change from `old` to `new`, as one edit between what they start and end with.
-fn diff(old: &Rope, new: &Rope) -> Change {
+pub fn diff(old: &Rope, new: &Rope) -> Change {
     let same =
         |a: ropey::iter::Chars, b: ropey::iter::Chars| a.zip(b).take_while(|(x, y)| x == y).count();
     let from = same(old.chars(), new.chars());
@@ -129,7 +130,7 @@ pub struct Buffer {
     stamp: Option<(SystemTime, u64)>,
     /// The file at `@-`, for the diff gutter and the change keys: `None` until it's read. A
     /// file not there is empty.
-    pub base: Option<String>,
+    pub base: Option<Arc<str>>,
     /// The edits since `take_changes`, for positions kept outside the buffer.
     changes: Vec<Change>,
 }

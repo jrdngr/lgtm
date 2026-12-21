@@ -43,7 +43,7 @@ impl Editor {
             _ => return at,
         };
         let open = &mut self.open[self.cur];
-        open.folds.update(&open.buf);
+        open.derive();
         let hidden = open.folds.hidden();
         let b = &open.buf;
         let to = match self.wrap.then_some(self.text_width) {

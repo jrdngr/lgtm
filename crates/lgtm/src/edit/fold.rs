@@ -4,8 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lgtm_core::syntax::nodes::{self, add_span};
-
-use super::buffer::Buffer;
+use lgtm_tui_kit::cols;
 
 /// A foldable run of lines: `start` stays in view, `start + 1..=end` hide when it's closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,8 +20,6 @@ pub struct Folds {
     pub ranges: Vec<Range>,
     /// Closed ranges, by start line.
     closed: BTreeSet<usize>,
-    /// The buffer version the ranges are for.
-    version: Option<u64>,
     /// Ranges this deep or deeper are closed, after `zm` or `zr`.
     level: Option<usize>,
 }
@@ -40,16 +37,31 @@ pub enum Fold {
 }
 
 impl Folds {
-    /// Finds the ranges again when the text changed, keeping closed what still starts on the
-    /// same lines.
-    pub fn update(&mut self, b: &Buffer) {
-        if self.version == Some(b.version) {
-            return;
-        }
-        self.version = Some(b.version);
-        self.ranges = ranges(b);
+    /// Takes the text's ranges, keeping closed what still starts on the same lines.
+    pub fn set(&mut self, ranges: Vec<Range>) {
+        self.ranges = ranges;
         let starts: BTreeSet<usize> = self.ranges.iter().map(|r| r.start).collect();
         self.closed.retain(|s| starts.contains(s));
+    }
+
+    /// Moves the ranges with an edit: the lines from `from` to before `last` changed, and
+    /// those from `last` on moved `by`.
+    pub fn shift(&mut self, from: usize, last: usize, by: isize) {
+        if by == 0 {
+            return;
+        }
+        let end = last.saturating_add_signed(by);
+        let moved = |line: usize| match line {
+            l if l < from => l,
+            l if l < last => l.min(end),
+            l => l.saturating_add_signed(by),
+        };
+        for r in &mut self.ranges {
+            (r.start, r.end) = (moved(r.start), moved(r.end));
+        }
+        self.ranges.retain(|r| r.start < r.end);
+        self.ranges.dedup_by_key(|r| r.start);
+        self.closed = self.closed.iter().map(|&s| moved(s)).collect();
     }
 
     fn max_depth(&self) -> usize {
@@ -174,52 +186,49 @@ impl Folds {
     }
 }
 
-/// Every foldable range, sorted by start line, one per start line.
-pub fn ranges(b: &Buffer) -> Vec<Range> {
-    let mut ends: BTreeMap<usize, usize> = BTreeMap::new();
-    match nodes::fold_spans(&b.name, &b.text.to_string()) {
-        Some(spans) => ends = spans,
-        None => indent_ranges(b, &mut ends),
-    }
-    let spans: Vec<(usize, usize)> = ends.into_iter().collect();
-    spans
-        .iter()
-        .map(|&(start, end)| Range {
+/// Every foldable range of the file `name`, sorted by start line, one per start line.
+pub fn ranges(name: &str, text: &str) -> Vec<Range> {
+    let spans = nodes::fold_spans(name, text).unwrap_or_else(|| indent_spans(text));
+    // The ends of the spans around the one at hand, outermost first.
+    let mut around: Vec<usize> = vec![];
+    let mut out = Vec::with_capacity(spans.len());
+    for (start, end) in spans {
+        while around.last().is_some_and(|&e| e < end) {
+            around.pop();
+        }
+        out.push(Range {
             start,
             end,
-            depth: spans
-                .iter()
-                .filter(|&&(s, e)| s < start && end <= e)
-                .count(),
-        })
-        .collect()
+            depth: around.len(),
+        });
+        around.push(end);
+    }
+    out
 }
 
 /// For a file with no grammar: a line and the more indented lines after it.
-fn indent_ranges(b: &Buffer, ends: &mut BTreeMap<usize, usize>) {
-    let last = b.last_line();
-    let blank = |l: usize| b.line_end(l) == b.line_start(l) + b.indent(l).chars().count();
-    let depth = |l: usize| {
-        b.indent(l)
-            .chars()
-            .map(|c| if c == '\t' { 4 } else { 1 })
-            .sum::<usize>()
+fn indent_spans(text: &str) -> BTreeMap<usize, usize> {
+    let mut out = BTreeMap::new();
+    // Lines with nothing as shallow after them yet, and how deep each is.
+    let mut open: Vec<(usize, usize)> = vec![];
+    let mut last = 0;
+    let mut close = |open: &mut Vec<(usize, usize)>, depth: usize, last: usize| {
+        while let Some(&(line, _)) = open.last().filter(|(_, d)| *d >= depth) {
+            add_span(&mut out, line, last);
+            open.pop();
+        }
     };
-    for line in 0..=last {
-        if blank(line) {
+    for (n, line) in text.lines().enumerate() {
+        let code = line.trim_start();
+        if code.is_empty() {
             continue;
         }
-        let d = depth(line);
-        let mut end = line;
-        for next in line + 1..=last {
-            if blank(next) {
-                continue;
-            }
-            if depth(next) <= d {
-                break;
-            }
-            end = next;
-        }
-        add_span(ends, line, end);
+        let indent = &line[..line.len() - code.len()];
+        let depth = indent.chars().map(cols::of).sum();
+        close(&mut open, depth, last);
+        open.push((n, depth));
+        last = n;
     }
+    close(&mut open, 0, last);
+    out
 }

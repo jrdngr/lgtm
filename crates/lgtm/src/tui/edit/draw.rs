@@ -1,17 +1,17 @@
 //! Drawing the editor: the top bar, line numbers, the text in its colors with the selection
 //! over it, and the key bar.
 
-use lgtm_core::syntax::{self, HIGHLIGHT_NAMES, Segment};
+use lgtm_core::syntax::{HIGHLIGHT_NAMES, Segment};
 use lgtm_tui_kit::cols;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
+use super::Editor;
 use super::click::TextRow;
 use super::guides;
 use super::peek::Opened;
-use super::{Editor, Open};
 use crate::edit::buffer::{Buffer, Sel};
-use crate::edit::gutter::{self, Mark};
+use crate::edit::gutter::Mark;
 use crate::edit::keymap;
 use crate::edit::keys::Mode;
 use crate::edit::pairs;
@@ -279,9 +279,7 @@ impl Editor {
             p.draw(c, body, &open.buf.text.to_string(), open.buf.version);
             return;
         }
-        open.recolor();
-        open.remark();
-        open.folds.update(&open.buf);
+        open.derive();
         // Whatever moved the cursor into a closed fold opens it.
         open.folds.reveal(open.buf.line_of(open.buf.sel.head));
         let last = open.buf.last_line();
@@ -303,17 +301,9 @@ impl Editor {
         let first = visible.partition_point(|&l| l < open.top);
         let left = open.left;
         let b = &open.buf;
-        let colors = open
-            .colors
-            .as_ref()
-            .map(|(_, c)| c.as_slice())
-            .unwrap_or(&[]);
+        let colors = &open.derived.colors;
         let hidden = open.folds.hidden();
-        let marks = open
-            .marks
-            .as_ref()
-            .map(|(_, m)| m.as_slice())
-            .unwrap_or(&[]);
+        let marks = &open.derived.marks;
         let cursor_line = b.line_of(b.sel.head);
         let mut y = body.y;
         for &line in visible.iter().skip(first) {
@@ -367,38 +357,6 @@ impl Editor {
             }
         }
         self.draw_problems(c, body, body.x + 1, num_w);
-    }
-}
-
-impl Open {
-    /// Works out the gutter's marks again when the text or its base changed.
-    fn remark(&mut self) {
-        let Some(base) = &self.buf.base else {
-            return;
-        };
-        if self
-            .marks
-            .as_ref()
-            .is_some_and(|(v, _)| *v == self.buf.version)
-        {
-            return;
-        }
-        let marks = gutter::marks(base, &self.buf.text.to_string());
-        self.marks = Some((self.buf.version, marks));
-    }
-
-    /// Highlights the text again when it changed since last time.
-    fn recolor(&mut self) {
-        if self
-            .colors
-            .as_ref()
-            .is_some_and(|(v, _)| *v == self.buf.version)
-        {
-            return;
-        }
-        let text = self.buf.text.to_string();
-        let colors = syntax::highlight_file(&self.buf.name, &text);
-        self.colors = Some((self.buf.version, colors));
     }
 }
 

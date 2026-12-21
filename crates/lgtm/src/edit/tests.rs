@@ -40,8 +40,10 @@ fn alt_o_grows_to_syntax_nodes_and_alt_i_steps_back() {
 }
 
 fn spans(name: &str, text: &str) -> Vec<(usize, usize)> {
-    let b = buffer_named(text, name);
-    fold::ranges(&b).iter().map(|r| (r.start, r.end)).collect()
+    fold::ranges(name, text)
+        .iter()
+        .map(|r| (r.start, r.end))
+        .collect()
 }
 
 #[test]
@@ -67,10 +69,20 @@ fn files_without_a_grammar_fold_by_indent() {
 }
 
 #[test]
+fn a_folds_depth_counts_the_ranges_around_it() {
+    let txt = "a\n  b\n    c\n  d\n    e\nf\n  g\n";
+    let depths: Vec<(usize, usize)> = fold::ranges("t.txt", txt)
+        .iter()
+        .map(|r| (r.start, r.depth))
+        .collect();
+    assert_eq!(depths, [(0, 0), (1, 1), (3, 1), (5, 0)]);
+}
+
+#[test]
 fn folds_toggle_hide_lines_and_reveal_the_cursor() {
     let b = buffer_named("a\n  b\n  c\n    d\ne\n", "t.txt");
     let mut f = fold::Folds::default();
-    f.update(&b);
+    f.set(fold::ranges("t.txt", &b.text.to_string()));
     f.apply(fold::Fold::Toggle, 0);
     assert_eq!(f.visible(b.last_line()), vec![0, 4]);
     f.apply(fold::Fold::Toggle, 0);

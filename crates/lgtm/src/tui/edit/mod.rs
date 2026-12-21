@@ -7,6 +7,7 @@ mod cmdline;
 mod code;
 mod command;
 mod complete;
+mod derived;
 pub(crate) mod draw;
 mod finder;
 mod guides;
@@ -31,20 +32,19 @@ pub use split::FLAG as SPLIT_FLAG;
 use crate::tui::help::Group;
 use std::path::{Path, PathBuf};
 
-use lgtm_core::syntax::Segment;
 use lgtm_tui_kit::markdown as preview;
 use lgtm_tui_kit::mode;
 use ratatui::crossterm::event::KeyEvent;
 
 use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::fold::Folds;
-use crate::edit::gutter::Mark;
 use crate::edit::keymap::{self, Pick};
 use crate::edit::keys::{Action, Keys, Mode, View};
 use crate::edit::motion;
 use crate::tui::files::FileTree;
 use crate::tui::resolve::{self, Resolver};
 use crate::tui::width;
+use derived::Derived;
 
 pub enum Outcome {
     None,
@@ -75,13 +75,10 @@ pub struct Open {
     loose: bool,
     /// Where the next draw puts the cursor in the view.
     place: Option<Place>,
-    /// Highlight segments per line, and the buffer version they're for.
-    colors: Option<(u64, Vec<Vec<Segment>>)>,
+    derived: Derived,
     folds: Folds,
     /// Whether the base was asked for.
     base_asked: bool,
-    /// The gutter's marks, and the buffer version they're for.
-    marks: Option<(u64, Vec<Option<Mark>>)>,
     /// Whether the file changed on disk under unsaved edits.
     pub conflict: bool,
     /// Resolving the file's conflicts, which then shows in place of its text.
@@ -101,15 +98,19 @@ impl Open {
             left: 0,
             loose: false,
             place: None,
-            colors: None,
+            derived: Derived::default(),
             folds: Folds::default(),
             base_asked: false,
-            marks: None,
             conflict: false,
             resolve: None,
             resolve_asked: false,
             preview: None,
         }
+    }
+
+    /// Brings what's worked out from the text up to it.
+    fn derive(&mut self) {
+        self.derived.update(&self.buf, &mut self.folds);
     }
 
     /// Resolves the file's conflicts, when it has any.
@@ -323,11 +324,10 @@ impl Editor {
     }
 
     pub fn set_base(&mut self, name: &str, text: String) {
-        if let Some(o) = self.open.iter_mut().find(|o| o.buf.name == name) {
-            if o.buf.base.as_deref() != Some(text.as_str()) {
-                o.marks = None;
-            }
-            o.buf.base = Some(text);
+        if let Some(o) = self.open.iter_mut().find(|o| o.buf.name == name)
+            && o.buf.base.as_deref() != Some(text.as_str())
+        {
+            o.buf.base = Some(text.into());
         }
     }
 
@@ -1002,7 +1002,7 @@ impl Editor {
         let Some(open) = self.open.get_mut(self.cur) else {
             return Outcome::None;
         };
-        open.folds.update(&open.buf);
+        open.derive();
         let hidden = open.folds.hidden();
         let view = View {
             height: self.height,

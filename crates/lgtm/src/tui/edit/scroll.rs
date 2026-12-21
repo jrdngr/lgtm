@@ -217,7 +217,7 @@ impl Editor {
         let Some(open) = self.open.get_mut(self.cur) else {
             return;
         };
-        open.folds.update(&open.buf);
+        open.derive();
         let visible = open.folds.visible(open.buf.last_line());
         open.scroll(&visible, area, by, moved, select);
     }
@@ -232,7 +232,7 @@ impl Editor {
         let Some(open) = self.open.get_mut(self.cur) else {
             return;
         };
-        open.folds.update(&open.buf);
+        open.derive();
         let visible = open.folds.visible(open.buf.last_line());
         let first = visible.partition_point(|&l| l < open.top);
         let b = &open.buf;
@@ -411,7 +411,7 @@ pub(super) mod tests {
 
     fn hidden(e: &mut Editor) -> Vec<(usize, usize)> {
         let o = &mut e.open[e.cur];
-        o.folds.update(&o.buf);
+        o.derive();
         o.folds.hidden()
     }
 
