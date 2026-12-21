@@ -88,6 +88,13 @@ impl Editor {
                     }
                 }
             }
+            "lsp-restart" => {
+                if let Some(o) = self.open.get(self.cur)
+                    && !self.servers.lsp.restart(&o.real)
+                {
+                    self.notice = Some(self.servers.lsp.why_none(&o.real));
+                }
+            }
             "" => {}
             n if n.parse::<usize>().is_ok() => {
                 self.push_jump();

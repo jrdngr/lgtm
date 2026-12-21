@@ -499,6 +499,9 @@ impl Editor {
             };
             out.push(Piece::new(3, text, theme::fg(MUTED).bg(PANEL)));
         }
+        if let Some(name) = self.servers.lsp.stopped(&o.real) {
+            out.push(Piece::new(3, format!("✗ {name}"), theme::fg(RED).bg(PANEL)));
+        }
         let problems = o.problems(&self.servers.lsp);
         for s in [Severity::Error, Severity::Warning] {
             let n = problems.iter().filter(|p| p.severity == s).count();

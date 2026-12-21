@@ -26,6 +26,12 @@ const STDERR_LINES: usize = 20;
 /// How long a closed server's stderr is waited on.
 const STDERR_WAIT: Duration = Duration::from_secs(1);
 
+/// What an interactive shell with no terminal says before it runs anything.
+const SHELL_NOISE: [&str; 2] = [
+    "cannot set terminal process group",
+    "no job control in this shell",
+];
+
 pub struct Client {
     child: Child,
     out: Sender<Value>,
@@ -139,7 +145,7 @@ impl Client {
     /// the last line.
     pub fn last_error(&self) -> Option<String> {
         let lines = self.stderr.lock().unwrap();
-        let said = |l: &&String| !l.trim().is_empty();
+        let said = |l: &&String| !l.trim().is_empty() && !SHELL_NOISE.iter().any(|n| l.contains(n));
         lines
             .iter()
             .filter(said)

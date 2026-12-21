@@ -21,6 +21,7 @@ pub const COMMANDS: &[(&[&str], &str)] = &[
     (&["wc", "wclose"], "save and close the file in view"),
     (&["close!", "c!"], "close, dropping unsaved edits"),
     (&["reload"], "read the file again, over edits"),
+    (&["lsp-restart"], "start the language server again"),
     (&["raw"], "edit conflict markers as text"),
     (&["resolve"], "resolve the file's conflicts"),
     (&["vsplit", "vs"], "open in a pane to the right"),

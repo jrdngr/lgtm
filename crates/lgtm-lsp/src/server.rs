@@ -287,7 +287,7 @@ fn initialize(lang: &Lang, root: &Path) -> Value {
                     "completionItem": {
                         "snippetSupport": false,
                         "documentationFormat": ["markdown", "plaintext"],
-                        "resolveSupport": {"properties": ["documentation", "detail"]},
+                        "resolveSupport": {"properties": ["documentation", "detail", "additionalTextEdits"]},
                     },
                 },
                 "signatureHelp": {

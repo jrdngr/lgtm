@@ -103,9 +103,8 @@ impl Editor {
                 self.notice = Some("no file name".into())
             }
             "e" | "open" | "o" | "edit" | "vsplit" | "vs" | "split" | "sp" | "close" | "c"
-            | "close!" | "c!" | "wc" | "wc!" | "wclose" | "raw" | "resolve" | "reload" => {
-                self.notice = Some(format!("no command {name}"))
-            }
+            | "close!" | "c!" | "wc" | "wc!" | "wclose" | "raw" | "resolve" | "reload"
+            | "lsp-restart" => self.notice = Some(format!("no command {name}")),
             _ => return None,
         }
         Some(Outcome::None)

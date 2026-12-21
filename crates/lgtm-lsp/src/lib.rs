@@ -15,6 +15,7 @@ mod watched;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
 
 use ropey::Rope;
 use serde_json::{Value, json};
@@ -119,6 +120,18 @@ pub struct At<'a> {
     pub at: usize,
 }
 
+/// The language and project folder a server is for.
+type Key = (String, PathBuf);
+
+/// A server that isn't running and won't be started until asked.
+struct Failed {
+    name: String,
+    why: String,
+}
+
+/// A working server that stops is started again, unless it did so this recently.
+const CRASH_LOOP: Duration = Duration::from_secs(60);
+
 struct Doc {
     server: usize,
     version: u64,
@@ -132,7 +145,9 @@ pub struct Lsp {
     docs: HashMap<PathBuf, Doc>,
     diagnostics: HashMap<PathBuf, Vec<Diagnostic>>,
     /// Languages and folders whose server failed, not started again, and why.
-    failed: HashMap<(String, PathBuf), String>,
+    failed: HashMap<Key, Failed>,
+    /// When a working server last stopped by itself.
+    crashed: HashMap<Key, Instant>,
     tx: Sender<(usize, Incoming)>,
     rx: Receiver<(usize, Incoming)>,
     events: Vec<Event>,
@@ -153,6 +168,7 @@ impl Lsp {
             docs: HashMap::new(),
             diagnostics: HashMap::new(),
             failed: HashMap::new(),
+            crashed: HashMap::new(),
             tx,
             rx,
             events: vec![],
@@ -240,11 +256,46 @@ impl Lsp {
         let Some(lang) = self.config.lang_of(path) else {
             return "no language server".into();
         };
-        let root = config::root_for(lang, path, &self.top);
-        self.failed
-            .get(&(lang.name.clone(), root))
-            .cloned()
-            .unwrap_or_else(|| format!("no {} language server", lang.name))
+        self.failed_for(path).map_or_else(
+            || format!("no {} language server", lang.name),
+            |f| f.why.clone(),
+        )
+    }
+
+    /// The file's server, when it failed and isn't running.
+    pub fn stopped(&self, path: &Path) -> Option<&str> {
+        self.failed_for(path).map(|f| f.name.as_str())
+    }
+
+    fn failed_for(&self, path: &Path) -> Option<&Failed> {
+        if self.failed.is_empty() {
+            return None;
+        }
+        self.failed.get(&self.key(path)?)
+    }
+
+    fn key(&self, path: &Path) -> Option<Key> {
+        let lang = self.config.lang_of(path)?;
+        Some((lang.name.clone(), config::root_for(lang, path, &self.top)))
+    }
+
+    /// Stops the file's server if it runs, and lets it start again when its files next open.
+    /// False when no server is for the file.
+    pub fn restart(&mut self, path: &Path) -> bool {
+        let Some(key) = self.key(path) else {
+            return false;
+        };
+        self.failed.remove(&key);
+        self.crashed.remove(&key);
+        let running = self.servers.iter().position(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.lang == key.0 && s.root == key.1)
+        });
+        if let Some(n) = running {
+            self.servers[n] = None;
+            self.drop_docs(n);
+        }
+        true
     }
 
     pub fn diagnostics(&self, path: &Path) -> &[Diagnostic] {
@@ -467,7 +518,7 @@ impl Lsp {
         if found.is_some() {
             return found;
         }
-        let key = (lang.name.clone(), root.clone());
+        let key: Key = (lang.name.clone(), root.clone());
         if self.failed.contains_key(&key) {
             return None;
         }
@@ -480,7 +531,11 @@ impl Lsp {
             }
             Err(e) => {
                 let why = format!("couldn't start {}: {e}", lang.name);
-                self.failed.insert(key, why.clone());
+                let failed = Failed {
+                    name: lang.name.clone(),
+                    why: why.clone(),
+                };
+                self.failed.insert(key, failed);
                 self.events.push(Event::Notice(why));
                 None
             }
@@ -529,17 +584,33 @@ impl Lsp {
         self.events.push(Event::Diagnostics(path));
     }
 
-    /// A server's output closed: it's not started again, and its files lose their
-    /// diagnostics.
+    /// A server's output closed. One that worked starts again, unless it just did; any other
+    /// stays down until asked for.
     fn closed(&mut self, n: usize) {
         let Some(s) = self.servers.get_mut(n).and_then(Option::take) else {
             return;
         };
         let why = s.client.last_error().unwrap_or_else(|| "exited".into());
         let why = format!("{} stopped: {why}", s.name);
-        self.failed
-            .insert((s.lang.clone(), s.root.clone()), why.clone());
-        self.events.push(Event::Notice(why));
+        let key = (s.lang.clone(), s.root.clone());
+        let looping = s.ready
+            && self
+                .crashed
+                .insert(key.clone(), Instant::now())
+                .is_some_and(|t| t.elapsed() < CRASH_LOOP);
+        if s.ready && !looping {
+            self.events
+                .push(Event::Notice(format!("{why}. Starting it again")));
+        } else {
+            let name = s.name.clone();
+            self.events.push(Event::Notice(why.clone()));
+            self.failed.insert(key, Failed { name, why });
+        }
+        self.drop_docs(n);
+    }
+
+    /// Forgets the files server `n` kept, and their diagnostics.
+    fn drop_docs(&mut self, n: usize) {
         let gone: Vec<PathBuf> = self
             .docs
             .iter()
@@ -577,6 +648,53 @@ mod tests {
         }
         assert!(!lsp.has(&file));
         assert_eq!(lsp.why_none(&file), "rust stopped: error: no rust-analyzer");
+        assert_eq!(lsp.stopped(&file), Some("rust"));
         assert_eq!(lsp.why_none(&top.join("a.txt")), "no language server");
+    }
+
+    /// Polls until `done`, opening the file again as the editor does.
+    fn run(lsp: &mut Lsp, file: &Path, mut done: impl FnMut(&Lsp, &[Event]) -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            lsp.open(file, &Rope::from_str("fn main() {}"), 1);
+            let events = lsp.poll();
+            if done(lsp, &events) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[test]
+    fn a_crashed_server_starts_again_once_then_waits_to_be_asked() {
+        // Answers the handshake, then dies.
+        let script = r#"echo run >> "$0.runs"
+body='{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}'
+printf 'Content-Length: %d\r\n\r\n%s' ${#body} "$body"
+sleep 0.2
+echo 'error: boom' >&2
+"#;
+        let top = std::env::temp_dir().join(format!("lsp-crash-{}", std::process::id()));
+        std::fs::create_dir_all(&top).unwrap();
+        let top = std::fs::canonicalize(top).unwrap();
+        std::fs::write(top.join("server"), script).unwrap();
+        let command = format!("sh {}", top.join("server").display());
+        let config = Config::parse(&format!("[rust]\ncommand = \"{command}\"")).unwrap();
+        let file = top.join("a.rs");
+        let runs = || {
+            let ran = std::fs::read_to_string(top.join("server.runs")).unwrap_or_default();
+            ran.lines().count()
+        };
+        let mut lsp = Lsp::new(config, &top, "/bin/sh");
+
+        assert!(run(&mut lsp, &file, |lsp, _| lsp.stopped(&file).is_some()));
+        assert_eq!(runs(), 2);
+        assert_eq!(lsp.why_none(&file), "rust stopped: error: boom");
+
+        assert!(lsp.restart(&file));
+        assert_eq!(lsp.stopped(&file), None);
+        assert!(run(&mut lsp, &file, |lsp, _| lsp.status(&file).is_some()));
+        std::fs::remove_dir_all(&top).unwrap();
     }
 }
