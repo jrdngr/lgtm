@@ -23,6 +23,9 @@ pub struct Input {
     /// Whether this edits comment `number` rather than writing a new one.
     editing: bool,
     number: i64,
+    /// The comment's file and code when it was started, which find its rows again after the
+    /// files change.
+    about: AgentComment,
     pub field: Field,
 }
 
@@ -60,6 +63,9 @@ pub fn rows(file: &FileDiff) -> impl Iterator<Item = ((usize, usize), RowText<'_
 impl Review {
     /// Reads the open comments on the review's files from the store.
     pub fn load_comments(&mut self, store: &Store) {
+        if let Some(input) = self.homeless.take() {
+            self.keep_homeless(store, input);
+        }
         let mut paths: Vec<&str> = Vec::new();
         for f in &self.files {
             paths.push(&f.path);
@@ -243,6 +249,7 @@ impl Review {
                     start,
                     editing: false,
                     number,
+                    about: self.comment_at(file, start, (hunk, row), ""),
                     field: Field::default(),
                 });
                 self.relayout();
@@ -267,6 +274,7 @@ impl Review {
             start: None,
             editing: true,
             number,
+            about: c.clone(),
             field: Field::new(&c.body),
         });
         self.relayout();
@@ -323,7 +331,12 @@ impl Review {
                         })
                     } else {
                         store
-                            .add_agent_comment(&self.comment_at(&input, body))
+                            .add_agent_comment(&self.comment_at(
+                                input.file,
+                                input.start,
+                                (input.hunk, input.row),
+                                body,
+                            ))
                             .map(|c| Some(Step::Added(c)))
                     };
                     match saved {
@@ -343,9 +356,58 @@ impl Review {
         }
     }
 
-    /// The comment `input` makes, with `body`.
-    fn comment_at(&self, input: &Input, body: &str) -> AgentComment {
-        let file = &self.files[input.file];
+    /// Puts the comment being written back under its code after the files changed, or under
+    /// the nearest row when its code is gone.
+    pub(super) fn place_input(&mut self) {
+        let Some(mut input) = self.input.take() else {
+            return;
+        };
+        let near = |c: AgentComment| place(&self.files, &AgentComment { done: true, ..c });
+        let Some((file, hunk, row)) = near(input.about.clone()) else {
+            self.homeless = Some(input);
+            return;
+        };
+        input.start = input
+            .start
+            .and_then(|_| near(core::start_of(&input.about)?))
+            .filter(|&(f, h, r)| f == file && (h, r) < (hunk, row))
+            .map(|(_, h, r)| (h, r));
+        (input.file, input.hunk, input.row) = (file, hunk, row);
+        self.input = Some(input);
+    }
+
+    /// Saves what was written so far of a comment whose file left the review.
+    fn keep_homeless(&mut self, store: &Store, input: Input) {
+        let body = input.field.text.trim();
+        if body.is_empty() {
+            return;
+        }
+        let saved = if input.editing {
+            store
+                .set_agent_comment_body(input.number, body)
+                .map(|()| input.number)
+        } else {
+            let comment = AgentComment {
+                body: body.to_string(),
+                ..input.about.clone()
+            };
+            store.add_agent_comment(&comment).map(|c| c.number)
+        };
+        self.notice = Some(match saved {
+            Ok(number) => format!("{} left the review; saved C{number}", input.about.path),
+            Err(e) => format!("{e:#}"),
+        });
+    }
+
+    /// A comment saying `body` on `file`'s row `end`, or on the rows from `start` to it.
+    fn comment_at(
+        &self,
+        file: usize,
+        start: Option<(usize, usize)>,
+        end: (usize, usize),
+        body: &str,
+    ) -> AgentComment {
+        let file = &self.files[file];
         let text = |h: usize, r: usize| {
             let row = &file.hunks[h].rows[r];
             RowText {
@@ -358,8 +420,8 @@ impl Review {
         core::new_comment(
             &file.path,
             file.old_path.as_deref(),
-            input.start.map(|(h, r)| text(h, r)),
-            text(input.hunk, input.row),
+            start.map(|(h, r)| text(h, r)),
+            text(end.0, end.1),
             body,
             &self.revset,
         )
@@ -455,6 +517,35 @@ mod tests {
             .position(|l| matches!(l, Line::Note { .. }))
             .unwrap();
         assert_eq!(r.picked_lines(), Some(line_of(&r, 0)..=line_of(&r, 2)));
+    }
+
+    #[test]
+    fn a_comment_being_written_stays_on_its_code_when_files_change() {
+        let store = Store::in_memory();
+        let named = |path: &str| FileDiff {
+            path: path.into(),
+            ..diff()
+        };
+        let mut r = Review::new(1, crate::tui::load::Target::Revset("@".into()));
+        r.loaded(Ok((vec![], vec![named("b.rs")])));
+        r.cursor = r.lines.len() - 1;
+        r.start_comment(Some(&store));
+        let press = |r: &mut Review, code| {
+            r.key(KeyEvent::new(code, KeyModifiers::NONE), None);
+        };
+        press(&mut r, KeyCode::Char('x'));
+
+        let mut short = named("b.rs");
+        short.hunks[0].rows.remove(1);
+        r.loaded(Ok((vec![], vec![named("a.rs"), short])));
+        assert_eq!(r.commented_rows(), Some((1, (0, 2), (0, 2))));
+
+        r.loaded(Ok((vec![], vec![named("a.rs")])));
+        r.load_comments(&store);
+        assert!(r.commented_rows().is_none());
+        let saved = store.agent_comments_for_paths(&["b.rs"]).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!((saved[0].body.as_str(), saved[0].line), ("x", 3));
     }
 
     #[test]

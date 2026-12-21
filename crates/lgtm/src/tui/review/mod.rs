@@ -131,6 +131,8 @@ pub struct Review {
     /// Open comments for the agent, each with where it is.
     comments: Vec<comments::Placed>,
     input: Option<comments::Input>,
+    /// The comment that was being written on a file that left the review, until it's saved.
+    homeless: Option<comments::Input>,
     cmd: Option<command::CmdLine>,
     confirm: Option<command::Confirm>,
     /// The PR whose threads show, as `(owner/name, number)`.
@@ -306,6 +308,7 @@ impl Review {
             built_once: false,
             comments: vec![],
             input: None,
+            homeless: None,
             cmd: None,
             confirm: None,
             pr: None,
@@ -339,7 +342,9 @@ impl Review {
                 return;
             }
         };
-        let at = self.current().map(|l| reload::Spot::of(&self.files, l));
+        let spot = |l: Line| reload::Spot::of(&self.files, l);
+        let at = self.current().map(spot);
+        let anchor = self.anchor.map(spot);
         let mut old_sides: HashMap<String, Sides> = self
             .files
             .iter()
@@ -349,9 +354,14 @@ impl Review {
         self.sides = files.iter().map(|f| old_sides.remove(&f.path)).collect();
         self.changes = changes;
         self.files = files;
+        self.place_input();
         self.error = None;
         self.lines = self.layout();
         self.selecting = None;
+        self.grown.clear();
+        self.anchor = anchor
+            .filter(|a| self.files.iter().any(|f| f.path == a.path()))
+            .and_then(|a| self.lines.get(a.find(&self.files, &self.lines)).copied());
         self.cursor = at.map_or(0, |at| at.find(&self.files, &self.lines));
         if let Some(spot) = self.goto.take() {
             self.go_to(spot);
