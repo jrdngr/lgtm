@@ -23,13 +23,21 @@ const PATIENCE: Duration = Duration::from_secs(20);
 impl Tui {
     /// The app in a jj repo whose working copy adds `files`.
     fn new(files: &[(&str, &str)]) -> Self {
-        let (dir, _) = repo();
+        Self::on(repo().0, files, true)
+    }
+
+    /// The app in a folder outside jj and git holding `files`.
+    fn outside(files: &[(&str, &str)]) -> Self {
+        Self::on(tempfile::tempdir().unwrap(), files, false)
+    }
+
+    fn on(dir: tempfile::TempDir, files: &[(&str, &str)], in_repo: bool) -> Self {
         for (path, text) in files {
             write(dir.path(), path, text);
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let root = dir.path().canonicalize().unwrap();
-        let loader = Loader::new(Repo::open(&root), tx).unwrap();
+        let loader = Loader::new(in_repo.then(|| Repo::open(&root)), tx).unwrap();
         Tui {
             app: App::new(&root, loader, None, None),
             rx,
@@ -134,4 +142,35 @@ fn a_paste_goes_where_keys_type_and_not_into_the_file_behind() {
         screen.contains("two") && screen.contains("lines"),
         "{screen}"
     );
+}
+
+#[test]
+fn outside_a_repo_the_editor_and_issues_run_and_revisions_say_there_are_none() {
+    let mut t = Tui::outside(&[("a.txt", "one\n")]);
+    t.app.open_file("a.txt", 1);
+    t.wait("a.txt");
+    t.press("<space>j");
+    assert!(t.screen().contains("not in a jj or git repo"));
+    t.press("ix<esc>:w<ret>");
+    assert_eq!(t.file("a.txt"), "xone\n");
+    lgtm_issues::folder::Folder::init(t.dir.path()).unwrap();
+    t.press("<space>mi");
+    assert_eq!(t.app.screen, Screen::Issues);
+    t.press(":q<ret>");
+    assert!(t.left);
+}
+
+#[test]
+fn question_mark_shows_the_keys_over_issues_but_types_into_a_new_ones_title() {
+    let mut t = Tui::new(&[]);
+    lgtm_issues::folder::Folder::init(t.dir.path()).unwrap();
+    t.press("<space>mi?");
+    assert!(
+        t.screen().contains("list a folded status"),
+        "{}",
+        t.screen()
+    );
+    t.press("<esc>nWhy?<ret>");
+    assert!(t.screen().contains("Why?"));
+    assert!(!t.screen().contains("list a folded status"));
 }

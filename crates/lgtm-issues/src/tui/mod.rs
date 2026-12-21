@@ -61,7 +61,10 @@ pub enum Outcome {
     Folders,
     /// Switch to another screen.
     Mode(Mode),
-    Quit,
+    /// Quit, dropping unsaved edits when `force`.
+    Quit {
+        force: bool,
+    },
 }
 
 pub struct Issues {
@@ -347,7 +350,8 @@ impl Issues {
     /// Runs a `:` command.
     fn command(&mut self, line: &str) {
         match line.trim() {
-            "q" | "q!" | "qa" | "qa!" | "quit" => self.outcome = Outcome::Quit,
+            "q" | "qa" | "quit" => self.outcome = Outcome::Quit { force: false },
+            "q!" | "qa!" => self.outcome = Outcome::Quit { force: true },
             "" => {}
             other => self.notice = Some(format!("unknown command :{other}")),
         }

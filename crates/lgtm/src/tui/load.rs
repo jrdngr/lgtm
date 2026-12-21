@@ -110,27 +110,43 @@ pub enum Msg {
     PushPlan(anyhow::Result<lgtm_core::jj::PushPlan>),
 }
 
+/// Outside source control there's no repo: asked for what only one has, it sends nothing.
 pub struct Loader {
     rt: Runtime,
-    repo: Arc<Repo>,
+    repo: Option<Arc<Repo>>,
     tx: Sender<Msg>,
 }
 
 impl Loader {
-    pub fn new(repo: Repo, tx: Sender<Msg>) -> anyhow::Result<Self> {
+    pub fn new(repo: Option<Repo>, tx: Sender<Msg>) -> anyhow::Result<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()?;
         Ok(Self {
             rt,
-            repo: Arc::new(repo),
+            repo: repo.map(Arc::new),
             tx,
         })
     }
 
     pub fn is_git(&self) -> bool {
-        self.repo.is_git()
+        self.repo.as_ref().is_some_and(|r| r.is_git())
+    }
+
+    /// Whether the folder is in jj or git.
+    pub fn has_repo(&self) -> bool {
+        self.repo.is_some()
+    }
+
+    /// Runs `job` on the repo in the background, when there is one.
+    fn spawn<F>(&self, job: impl FnOnce(Arc<Repo>, Sender<Msg>) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        if let Some(repo) = &self.repo {
+            self.rt.spawn(job(repo.clone(), self.tx.clone()));
+        }
     }
 
     /// Watches the workspace at `root` for new operations, and for edits to snapshot while
@@ -141,20 +157,23 @@ impl Loader {
         snapshots: Arc<AtomicBool>,
     ) -> anyhow::Result<notify::RecommendedWatcher> {
         let _entered = self.rt.enter();
-        super::watch::start(root, self.repo.clone(), self.tx.clone(), snapshots)
+        match &self.repo {
+            Some(repo) => super::watch::start(root, repo.clone(), self.tx.clone(), snapshots),
+            // Without it, language servers, which leave watching to the editor, miss edits
+            // made outside it.
+            None => super::watch::start_plain(root, self.tx.clone()),
+        }
     }
 
     pub fn log(&self) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let _ = tx.send(Msg::Log(repo.log_rows(None).await));
         });
     }
 
     /// Runs a jj menu motion.
     pub fn act(&self, action: lgtm_core::jj::JjAction) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let Some(jj) = repo.jj() else { return };
             let _ = tx.send(Msg::Acted(jj.act(&action).await));
         });
@@ -162,8 +181,7 @@ impl Loader {
 
     /// Finds what a push of `revs`' bookmarks would do.
     pub fn push_plan(&self, revs: String) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let Some(jj) = repo.jj() else { return };
             let _ = tx.send(Msg::PushPlan(jj.push_plan(Some(&revs)).await));
         });
@@ -171,8 +189,7 @@ impl Loader {
 
     /// Lists the bookmarks nearest `rev`.
     pub fn bookmarks(&self, rev: String) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let Some(jj) = repo.jj() else { return };
             let found = jj.nearest_bookmarks(&rev).await;
             let _ = tx.send(Msg::Bookmarks(
@@ -183,8 +200,8 @@ impl Loader {
 
     /// Finds the name of the workspace at `root`.
     pub fn workspace_name(&self, root: &std::path::Path) {
-        let (repo, tx, root) = (self.repo.clone(), self.tx.clone(), root.to_path_buf());
-        self.rt.spawn(async move {
+        let root = root.to_path_buf();
+        self.spawn(|repo, tx| async move {
             let Some(jj) = repo.jj() else { return };
             if let Ok(list) = jj.workspaces().await
                 && let Some(w) = list.into_iter().find(|w| w.root == root)
@@ -196,8 +213,7 @@ impl Loader {
 
     /// Lists the repo's workspaces.
     pub fn workspaces(&self) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let Some(jj) = repo.jj() else { return };
             let _ = tx.send(Msg::Workspaces(jj.workspaces().await));
         });
@@ -205,8 +221,7 @@ impl Loader {
 
     /// Reads the file `name` at `@-`.
     pub fn base(&self, name: String) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             // Without a readable base the gutter stays empty.
             if let Ok(bytes) = repo.file_if_any(Some("@-"), &name).await {
                 let text = String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned();
@@ -218,8 +233,7 @@ impl Loader {
     /// Fills in the sides of the conflicts in `text`, the file `name`'s, from jj. git's sides
     /// stay as their markers name them.
     pub fn resolve(&self, name: String, text: String) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let mut session = lgtm_core::resolve::Session::new(&name, &text);
             if let Some(jj) = repo.jj() {
                 lgtm_core::resolve::fill(&mut session, jj).await;
@@ -236,8 +250,7 @@ impl Loader {
     /// Snapshots the working copy, then finds how `@` changes files, for the file trees. A
     /// snapshot that changed something lands as an operation, which reloads this again.
     pub fn decor(&self) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             use super::decor::{Decor, Decorations};
             repo.background_snapshot().await;
             // Without a diff the trees keep their colors.
@@ -256,7 +269,10 @@ impl Loader {
 
     /// The files with conflicts in the working copy, snapshotted first.
     pub fn conflicted(&self) -> anyhow::Result<Vec<String>> {
-        self.rt.block_on(self.repo.conflicted_files())
+        match &self.repo {
+            Some(repo) => self.rt.block_on(repo.conflicted_files()),
+            None => Ok(vec![]),
+        }
     }
 
     /// Lists the files under `root`.
@@ -269,8 +285,7 @@ impl Loader {
 
     /// Pulls the threads of the PR `pr`, or else of the open PR from one of `bookmarks`.
     pub fn pull(&self, id: u64, pr: Option<String>, bookmarks: Vec<String>) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let result = super::github::pull(&repo, pr.as_deref(), &bookmarks).await;
             let _ = tx.send(Msg::Pulled { id, result });
         });
@@ -278,8 +293,7 @@ impl Loader {
 
     /// Loads the versions of the change `rev`.
     pub fn versions(&self, rev: String) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let result = repo.versions(&rev).await;
             let _ = tx.send(Msg::Versions { rev, result });
         });
@@ -287,8 +301,7 @@ impl Loader {
 
     /// Loads `target`'s diff, then each file's highlighting, then every file's review state.
     pub fn review(&self, id: u64, target: Target) {
-        let (repo, tx) = (self.repo.clone(), self.tx.clone());
-        self.rt.spawn(async move {
+        self.spawn(|repo, tx| async move {
             let cached = ConfigTexts::default();
             let result = async {
                 let (range, revset) = match target {

@@ -41,7 +41,7 @@ pub fn review(root: &Path, shown: Shown, store: Option<&Store>) -> anyhow::Resul
         None => Target::Revset(shown.revset.clone()),
     };
     let (tx, rx) = mpsc::channel();
-    let loader = Loader::new(Repo::open(root), tx)?;
+    let loader = Loader::new(Some(Repo::open(root)), tx)?;
     loader.review(1, target.clone());
     let mut review = Review::new(1, target);
     review.revset = shown.revset;

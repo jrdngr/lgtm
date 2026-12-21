@@ -111,6 +111,10 @@ impl App {
             return false;
         }
         if self.screen == Screen::Issues {
+            if key.code == KeyCode::Char('?') && self.issues_take_help() {
+                self.help = Some(help::Help::default());
+                return false;
+            }
             return self.issues_key(key);
         }
         if self.notes_active() {

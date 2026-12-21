@@ -18,8 +18,6 @@ mod modes;
 mod motions;
 mod notes;
 mod picker;
-mod plain;
-mod plain_issues;
 mod resolve;
 pub mod review;
 mod session;
@@ -85,7 +83,8 @@ enum Screen {
 pub use edit::SPLIT_FLAG;
 
 /// Runs the UI in the jj workspace or git working tree around the file or folder it opens,
-/// else around the current directory, opening `start`. Outside both only the editor runs.
+/// else around the current directory, opening `start`. Outside both there's no review: the
+/// editor and the issues run on the folder itself.
 pub fn run(start: Start, pr: Option<String>) -> i32 {
     crate::register::on_start();
     if let Some(home) = std::env::var_os("HOME") {
@@ -105,18 +104,16 @@ pub fn run(start: Start, pr: Option<String>) -> i32 {
     }
     .unwrap_or_else(|| cwd.clone());
     let file = target.as_ref().filter(|(t, _)| !t.is_dir());
-    let Some(root) = lgtm_core::repo::root_of(&near) else {
-        if matches!(start, Start::Revset(_) | Start::Conflicts) {
-            eprintln!("lgtm: not in a jj or git repo");
-            return 1;
-        }
-        let root = folder.cloned().unwrap_or(cwd);
-        let file = file.map(|(f, line)| (workspace_name(&root, f), *line));
-        return plain::run(root, file, matches!(start, Start::Issues));
-    };
+    let repo_root = lgtm_core::repo::root_of(&near);
+    if repo_root.is_none() && matches!(start, Start::Revset(_) | Start::Conflicts) {
+        eprintln!("lgtm: not in a jj or git repo");
+        return 1;
+    }
+    let repo = repo_root.as_deref().map(Repo::open);
+    let root = repo_root.unwrap_or_else(|| folder.cloned().unwrap_or_else(|| cwd.clone()));
     let (tx, rx) = mpsc::channel();
     let inbox = inbox::listen(&root, tx.clone());
-    let loader = match Loader::new(Repo::open(&root), tx) {
+    let loader = match Loader::new(repo, tx) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("lgtm: {e:#}");

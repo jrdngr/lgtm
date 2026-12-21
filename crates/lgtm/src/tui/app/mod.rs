@@ -14,6 +14,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use lgtm_core::store::Store;
+use lgtm_tui_kit::mode::Mode;
 
 use super::load::{Loader, Msg, Target};
 use super::paint::Canvas;
@@ -95,6 +96,9 @@ impl App {
         buffers.guides_on = settings.editor_guides;
         buffers.render_markdown = settings.render_markdown;
         buffers.set_heat_on(settings.heat);
+        if !loader.has_repo() {
+            buffers.modes = vec![Mode::Issues];
+        }
         let mut session = session::Keeper::new(root);
         if let Some(s) = session.load() {
             buffers.resume(&s);
@@ -225,7 +229,7 @@ impl App {
     }
 
     /// Drops the unsaved edits, so lgtm can quit.
-    fn drop_unsaved(&mut self) -> bool {
+    pub(super) fn drop_unsaved(&mut self) -> bool {
         matches!(self.buffers.quit(true), edit::Outcome::Quit)
     }
 
@@ -288,6 +292,9 @@ impl App {
     /// review when none is open, or when the open one doesn't change `path` and the working
     /// copy does.
     fn show_review(&mut self, path: &str, line: u32, text: &str) {
+        if !self.in_repo() {
+            return;
+        }
         let stale = self.review.as_ref().is_none_or(|r| {
             !path.is_empty()
                 && !r.working_copy()
@@ -305,8 +312,20 @@ impl App {
         self.review_back = Some(Screen::Editor);
     }
 
+    /// Whether there are revisions to show. Says so when there aren't.
+    fn in_repo(&mut self) -> bool {
+        let has = self.loader.has_repo();
+        if !has {
+            self.notice("not in a jj or git repo".into());
+        }
+        has
+    }
+
     /// Opens the revisions drawer on the working copy, or the review's newest commit.
     pub(super) fn show_revisions(&mut self) {
+        if !self.in_repo() {
+            return;
+        }
         let at = match self
             .review
             .as_ref()

@@ -2,8 +2,6 @@
 //! their folders' names in the file trees.
 
 use std::collections::HashMap;
-use std::path::Path;
-use std::process::Command;
 
 use lgtm_core::diff::FileStatus;
 use ratatui::style::Color;
@@ -74,49 +72,6 @@ impl Decorations {
     }
 }
 
-/// What `git status` says changed in the repo at `root` since `HEAD`, untracked files as
-/// added. Empty when it isn't a git repo.
-pub fn git(root: &Path) -> Decorations {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
-        .output();
-    match out {
-        Ok(out) if out.status.success() => parse_porcelain(&String::from_utf8_lossy(&out.stdout)),
-        _ => Decorations::default(),
-    }
-}
-
-/// Reads `git status --porcelain=v1 -z`, where a rename's entry is followed by its source.
-fn parse_porcelain(out: &str) -> Decorations {
-    let mut found = Vec::new();
-    let mut entries = out.split('\0');
-    while let Some(entry) = entries.next() {
-        let (Some(xy), Some(path)) = (entry.get(..2), entry.get(3..)) else {
-            continue;
-        };
-        let decor = match xy {
-            "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU" => Some(Decor::Conflict),
-            _ if xy.starts_with('R') || xy.starts_with('C') => {
-                entries.next();
-                Some(match xy.starts_with('R') {
-                    true => Decor::Renamed,
-                    false => Decor::Added,
-                })
-            }
-            "??" => Some(Decor::Added),
-            _ if xy.contains('D') => None,
-            _ if xy.contains('A') => Some(Decor::Added),
-            _ => Some(Decor::Modified),
-        };
-        if let Some(d) = decor {
-            found.push((path.to_string(), d));
-        }
-    }
-    Decorations::new(found)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,17 +87,5 @@ mod tests {
         assert_eq!(d.dir("src/a"), Some(Decor::Conflict));
         assert_eq!(d.file("src/b.rs"), Some(Decor::Added));
         assert_eq!(d.dir("src/b.rs"), None);
-    }
-
-    #[test]
-    fn git_status_skips_deletions_and_a_renames_source() {
-        let d = parse_porcelain(" M a.rs\0?? new/n.rs\0R  to.rs\0from.rs\0 D gone.rs\0UU c.rs\0");
-        assert_eq!(d.file("a.rs"), Some(Decor::Modified));
-        assert_eq!(d.file("new/n.rs"), Some(Decor::Added));
-        assert_eq!(d.dir("new"), Some(Decor::Added));
-        assert_eq!(d.file("to.rs"), Some(Decor::Renamed));
-        assert_eq!(d.file("from.rs"), None);
-        assert_eq!(d.file("gone.rs"), None);
-        assert_eq!(d.file("c.rs"), Some(Decor::Conflict));
     }
 }
