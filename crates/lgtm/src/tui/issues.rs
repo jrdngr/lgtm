@@ -62,7 +62,7 @@ impl App {
         };
         match issues.key(key) {
             Outcome::None => {}
-            Outcome::Quit => return !self.buffers.blocks_quit(),
+            Outcome::Quit => return self.may_leave(),
             Outcome::Mode(mode) => self.switch(mode),
             Outcome::Folders => self.folders = Some(Picker::new(&self.root)),
             Outcome::Edit(path) => {

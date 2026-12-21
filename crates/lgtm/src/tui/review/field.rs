@@ -3,15 +3,14 @@
 
 use std::ops::Range;
 
+use lgtm_tui_kit::input::{Edit, Input};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::wrap::code_parts;
 
 #[derive(Default)]
 pub struct Field {
-    pub text: String,
-    /// Where the cursor is, in chars.
-    pub cursor: usize,
+    input: Input,
 }
 
 /// What a key did to a field.
@@ -26,9 +25,18 @@ pub enum Typed {
 impl Field {
     pub fn new(text: &str) -> Self {
         Self {
-            text: text.to_string(),
-            cursor: text.chars().count(),
+            input: Input::new(text),
         }
+    }
+
+    pub fn text(&self) -> &str {
+        self.input.text()
+    }
+
+    /// Pastes `text` at the cursor, line breaks and all.
+    pub fn paste(&mut self, text: &str) {
+        self.input
+            .insert(&text.replace("\r\n", "\n").replace('\r', "\n"));
     }
 
     /// The screen lines the text takes at `width` columns, as ranges of its chars. A line
@@ -36,7 +44,7 @@ impl Field {
     pub fn lines(&self, width: usize) -> Vec<Range<usize>> {
         let mut out = Vec::new();
         let mut start = 0;
-        for para in self.text.split('\n') {
+        for para in self.text().split('\n') {
             let len = para.chars().count();
             for part in code_parts(para, width) {
                 out.push(start + part.start..start + part.end);
@@ -51,16 +59,16 @@ impl Field {
         let lines = self.lines(width);
         let line = lines
             .iter()
-            .rposition(|l| l.start <= self.cursor)
+            .rposition(|l| l.start <= self.input.cursor())
             .unwrap_or(0);
-        (line, self.cursor - lines[line].start)
+        (line, self.input.cursor() - lines[line].start)
     }
 
     /// Puts the cursor on screen line `line` at column `col`, or at the line's end.
     pub fn place(&mut self, width: usize, line: usize, col: usize) {
         let lines = self.lines(width);
         let Some(l) = lines.get(line) else {
-            self.cursor = self.text.chars().count();
+            self.input.go(usize::MAX);
             return;
         };
         let mut at = (l.start + col).min(l.end);
@@ -68,72 +76,62 @@ impl Field {
         if at == l.end && at > l.start && lines.get(line + 1).is_some_and(|n| n.start == l.end) {
             at -= 1;
         }
-        self.cursor = at;
-    }
-
-    fn byte(&self, char_at: usize) -> usize {
-        self.text
-            .char_indices()
-            .nth(char_at)
-            .map_or(self.text.len(), |(b, _)| b)
-    }
-
-    fn insert(&mut self, c: char) {
-        let at = self.byte(self.cursor);
-        self.text.insert(at, c);
-        self.cursor += 1;
+        self.input.go(at);
     }
 
     /// Handles `key` with the text wrapped at `width` columns.
     pub fn key(&mut self, key: KeyEvent, width: usize) -> Typed {
-        let len = self.text.chars().count();
         let (line, col) = self.spot(width);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let newline = key
             .modifiers
             .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
         match key.code {
-            KeyCode::Enter if newline => self.insert('\n'),
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => self.insert(c),
-            KeyCode::Backspace if self.cursor > 0 => {
-                self.cursor -= 1;
-                let at = self.byte(self.cursor);
-                self.text.remove(at);
+            KeyCode::Enter if newline => {
+                self.input.insert("\n");
+                Typed::Changed
             }
-            KeyCode::Delete if self.cursor < len => {
-                let at = self.byte(self.cursor);
-                self.text.remove(at);
-            }
-            KeyCode::Backspace | KeyCode::Delete => return Typed::Moved,
-            KeyCode::Left => {
-                self.cursor = self.cursor.saturating_sub(1);
-                return Typed::Moved;
-            }
-            KeyCode::Right => {
-                self.cursor = (self.cursor + 1).min(len);
-                return Typed::Moved;
-            }
-            KeyCode::Up if line > 0 => {
-                self.place(width, line - 1, col);
-                return Typed::Moved;
+            KeyCode::Up => {
+                if line > 0 {
+                    self.place(width, line - 1, col);
+                }
+                Typed::Moved
             }
             KeyCode::Down => {
                 if line + 1 < self.lines(width).len() {
                     self.place(width, line + 1, col);
                 }
-                return Typed::Moved;
+                Typed::Moved
             }
-            KeyCode::Up => return Typed::Moved,
-            KeyCode::Home => {
-                self.place(width, line, 0);
-                return Typed::Moved;
+            KeyCode::Home => self.go(width, line, 0),
+            KeyCode::Char('a') if ctrl => self.go(width, line, 0),
+            KeyCode::End => self.go(width, line, usize::MAX / 2),
+            KeyCode::Char('e') if ctrl => self.go(width, line, usize::MAX / 2),
+            KeyCode::Char('u') if ctrl => {
+                let start = self.lines(width)[line].start;
+                self.input.delete(start, self.input.cursor()).into()
             }
-            KeyCode::End => {
-                self.place(width, line, usize::MAX / 2);
-                return Typed::Moved;
+            KeyCode::Char('k') if ctrl => {
+                let end = self.lines(width)[line].end;
+                self.input.delete(self.input.cursor(), end).into()
             }
-            _ => return Typed::No,
+            _ => self.input.key(&key).into(),
         }
-        Typed::Changed
+    }
+
+    fn go(&mut self, width: usize, line: usize, col: usize) -> Typed {
+        self.place(width, line, col);
+        Typed::Moved
+    }
+}
+
+impl From<Edit> for Typed {
+    fn from(e: Edit) -> Self {
+        match e {
+            Edit::Changed => Typed::Changed,
+            Edit::Kept => Typed::Moved,
+            Edit::Ignored => Typed::No,
+        }
     }
 }
 
@@ -155,16 +153,16 @@ mod tests {
     fn typing_goes_in_at_the_cursor_and_shift_enter_breaks_the_line() {
         let mut f = Field::new("helo");
         keys(&mut f, &[KeyCode::Left, KeyCode::Left, KeyCode::Char('l')]);
-        assert_eq!(f.text, "hello");
+        assert_eq!(f.text(), "hello");
         keys(&mut f, &[KeyCode::End]);
         press(&mut f, KeyCode::Enter, KeyModifiers::SHIFT);
         keys(
             &mut f,
             &[KeyCode::Char('x'), KeyCode::Home, KeyCode::Backspace],
         );
-        assert_eq!(f.text, "hellox");
+        assert_eq!(f.text(), "hellox");
         keys(&mut f, &[KeyCode::Home, KeyCode::Delete]);
-        assert_eq!(f.text, "ellox");
+        assert_eq!(f.text(), "ellox");
     }
 
     #[test]

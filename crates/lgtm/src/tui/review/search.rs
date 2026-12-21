@@ -11,7 +11,7 @@ impl Review {
     /// Opens the search line holding `text`.
     pub(super) fn start_search(&mut self, text: &str) {
         self.cmd = Some(CmdLine {
-            text: text.to_string(),
+            input: lgtm_tui_kit::input::Input::new(text),
             search: true,
             ..CmdLine::default()
         });

@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use lgtm_core::store::{MarkColor, Store};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use lgtm_tui_kit::input::{Edit, Input};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::undo::Step;
 use super::{Outcome, Review};
@@ -28,11 +29,12 @@ const COMMANDS: &[(&str, bool, &str)] = &[
     ("side", false, "files on the other side"),
     ("edit", false, "open the editor"),
     ("q", false, "quit"),
+    ("q!", false, "quit, dropping unsaved edits"),
 ];
 
 #[derive(Default)]
 pub struct CmdLine {
-    pub text: String,
+    pub input: Input,
     /// What Tab offers for the word being typed, and which one it's on when cycling.
     pub offers: Vec<String>,
     pub(super) cycle: Option<usize>,
@@ -67,17 +69,19 @@ fn common_start(words: &[String]) -> String {
 /// `text` after Tab: its last word completed from `options`, or the next of `offers` when
 /// Tab pressed again has nothing more in common to add.
 fn complete(line: &mut CmdLine, options: &[String]) {
-    let start = line.text.rfind(' ').map_or(0, |i| i + 1);
+    let text = line.input.text().to_string();
+    let start = text.rfind(' ').map_or(0, |i| i + 1);
+    let mut fill = |word: &str| line.input.set(&format!("{}{word}", &text[..start]));
     if let Some(i) = line.cycle {
         if line.offers.is_empty() {
             return;
         }
         let i = (i + 1) % line.offers.len();
-        line.text.replace_range(start.., &line.offers[i]);
+        fill(&line.offers[i]);
         line.cycle = Some(i);
         return;
     }
-    let word = &line.text[start..];
+    let word = &text[start..];
     let offers: Vec<String> = options
         .iter()
         .filter(|o| o.starts_with(word))
@@ -86,12 +90,12 @@ fn complete(line: &mut CmdLine, options: &[String]) {
     let common = common_start(&offers);
     match offers.len() {
         0 => {}
-        1 => line.text.replace_range(start.., &offers[0]),
-        _ if common.len() > word.len() => line.text.replace_range(start.., &common),
+        1 => fill(&offers[0]),
+        _ if common.len() > word.len() => fill(&common),
         _ => {
             // Tab again goes through the offers, from the one after what's typed.
             let i = usize::from(offers[0] == word) % offers.len();
-            line.text.replace_range(start.., &offers[i]);
+            fill(&offers[i]);
             line.cycle = Some(i);
         }
     }
@@ -103,14 +107,17 @@ impl Review {
         self.cmd = Some(CmdLine::default());
     }
 
-    /// The bottom line while typing a command or answering a question.
-    pub fn prompt(&self) -> Option<(String, &[String])> {
+    /// The bottom line while typing a command or answering a question, the char the cursor
+    /// is on, and what Tab offers.
+    pub fn prompt(&self) -> Option<(String, usize, &[String])> {
         if self.confirm.is_some() {
-            return Some(("Clear every mark in the review? y/n".into(), &[]));
+            let text = "Clear every mark in the review? y/n";
+            return Some((text.into(), text.len(), &[]));
         }
         let cmd = self.cmd.as_ref()?;
         let lead = if cmd.search { '/' } else { ':' };
-        Some((format!("{lead}{}", cmd.text), &cmd.offers))
+        let (text, cursor) = (cmd.input.text(), cmd.input.cursor());
+        Some((format!("{lead}{text}"), cursor + 1, &cmd.offers))
     }
 
     /// The commands whose names start with what's typed, each with a word on what it takes
@@ -119,7 +126,7 @@ impl Review {
         let Some(cmd) = self.cmd.as_ref().filter(|c| !c.search) else {
             return vec![];
         };
-        let typed = cmd.text.as_str();
+        let typed = cmd.input.text();
         if typed.contains(' ') {
             return vec![];
         }
@@ -151,6 +158,21 @@ impl Review {
         out.into_iter().collect()
     }
 
+    /// Pastes into the comment, command or search being typed.
+    pub(in crate::tui) fn paste(&mut self, text: &str) {
+        if self.confirm.is_some() {
+            return;
+        }
+        if let Some(line) = self.cmd.as_mut() {
+            line.cycle = None;
+            line.offers.clear();
+            line.input.paste(text);
+        } else if let Some(input) = self.input.as_mut() {
+            input.field.paste(text);
+            self.relayout();
+        }
+    }
+
     pub(super) fn command_key(&mut self, key: KeyEvent, store: Option<&mut Store>) -> Outcome {
         if self.confirm.take().is_some() {
             if key.code == KeyCode::Char('y') {
@@ -168,16 +190,16 @@ impl Review {
         match key.code {
             KeyCode::Esc => self.cmd = None,
             KeyCode::Enter if line.search => {
-                let text = self.cmd.take().map(|c| c.text).unwrap_or_default();
-                self.search(&text);
+                let line = self.cmd.take().unwrap_or_default();
+                self.search(line.input.text());
             }
             KeyCode::Enter => {
-                let text = self.cmd.take().map(|c| c.text).unwrap_or_default();
-                return self.run(&text, store);
+                let line = self.cmd.take().unwrap_or_default();
+                return self.run(line.input.text(), store);
             }
             KeyCode::Tab if line.search => {}
             KeyCode::Tab => {
-                let options = if line.text.contains(' ') {
+                let options = if line.input.text().contains(' ') {
                     self.paths()
                 } else {
                     COMMANDS.iter().map(|(c, ..)| c.to_string()).collect()
@@ -186,18 +208,12 @@ impl Review {
                     complete(line, &options);
                 }
             }
-            KeyCode::Backspace => {
-                if line.text.pop().is_none() {
-                    self.cmd = None;
-                } else {
+            KeyCode::Backspace if line.input.is_empty() => self.cmd = None,
+            _ => {
+                if line.input.key(&key) == Edit::Changed {
                     line.offers.clear();
                 }
             }
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                line.text.push(c);
-                line.offers.clear();
-            }
-            _ => {}
         }
         Outcome::None
     }
@@ -271,7 +287,11 @@ impl Review {
                     return Outcome::Editor(Some((path, line)));
                 }
             }
-            _ => return Outcome::Quit,
+            quit => {
+                return Outcome::Quit {
+                    force: quit == "q!",
+                };
+            }
         }
         Outcome::None
     }
@@ -297,7 +317,7 @@ mod tests {
 
     fn tab(text: &str, options: &[&str]) -> CmdLine {
         let mut line = CmdLine {
-            text: text.into(),
+            input: Input::new(text),
             ..Default::default()
         };
         let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
@@ -308,15 +328,15 @@ mod tests {
     #[test]
     fn tab_completes_what_the_offers_share_then_cycles_through_them() {
         let paths = ["src/", "src/a.rs", "src/ab.rs", "README.md"];
-        assert_eq!(tab("review R", &paths).text, "review README.md");
-        assert_eq!(tab("review src/a", &paths).text, "review src/a.rs");
+        assert_eq!(tab("review R", &paths).input.text(), "review README.md");
+        assert_eq!(tab("review src/a", &paths).input.text(), "review src/a.rs");
         let mut line = tab("clear s", &paths);
-        assert_eq!(line.text, "clear src/");
+        assert_eq!(line.input.text(), "clear src/");
         assert_eq!(line.offers, ["src/", "src/a.rs", "src/ab.rs"]);
         complete(&mut line, &paths.map(String::from));
-        assert_eq!(line.text, "clear src/a.rs");
+        assert_eq!(line.input.text(), "clear src/a.rs");
         complete(&mut line, &paths.map(String::from));
-        assert_eq!(line.text, "clear src/ab.rs");
-        assert_eq!(tab("cl", &["clear", "clear-all"]).text, "clear");
+        assert_eq!(line.input.text(), "clear src/ab.rs");
+        assert_eq!(tab("cl", &["clear", "clear-all"]).input.text(), "clear");
     }
 }

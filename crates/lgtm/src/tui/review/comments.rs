@@ -146,7 +146,7 @@ impl Review {
         let Some(i) = &self.input else {
             return vec![String::new()];
         };
-        let chars: Vec<char> = i.field.text.chars().collect();
+        let chars: Vec<char> = i.field.text().chars().collect();
         i.field
             .lines(self.input_width())
             .into_iter()
@@ -318,7 +318,7 @@ impl Review {
                     .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) =>
             {
                 let input = self.input.take().expect("checked above");
-                let body = input.field.text.trim();
+                let body = input.field.text().trim();
                 if let (false, Some(store)) = (body.is_empty(), store) {
                     let saved = if input.editing {
                         let before = self.comment(input.number).map(|c| c.body.clone());
@@ -378,7 +378,7 @@ impl Review {
 
     /// Saves what was written so far of a comment whose file left the review.
     fn keep_homeless(&mut self, store: &Store, input: Input) {
-        let body = input.field.text.trim();
+        let body = input.field.text().trim();
         if body.is_empty() {
             return;
         }

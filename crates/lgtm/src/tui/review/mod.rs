@@ -50,7 +50,10 @@ const MODES: &[Mode] = &[Mode::Editor, Mode::Issues];
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
     None,
-    Quit,
+    /// Quit lgtm, with `force` over unsaved edits.
+    Quit {
+        force: bool,
+    },
     /// Go to the editor, on this file, a path in the workspace, at this line, else on the
     /// file it last had.
     Editor(Option<(String, u32)>),

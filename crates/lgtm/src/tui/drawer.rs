@@ -94,6 +94,14 @@ impl Drawer {
         self.workspaces = None;
     }
 
+    /// Takes the log, and points the jj menu at the cursor's commit in it.
+    pub fn loaded(&mut self, rows: anyhow::Result<Vec<lgtm_core::jj::LogRow>>) {
+        self.picker.loaded(rows);
+        if !self.in_motion() {
+            self.renew_menu();
+        }
+    }
+
     /// Shows the workspaces listed, the cursor on the one at `current`.
     pub fn workspaces_listed(
         &mut self,
@@ -133,8 +141,8 @@ impl Drawer {
         self.leader.menu(MODES, &[])
     }
 
-    /// What the jj menu asks for on the bottom line.
-    pub fn prompt(&self) -> Option<String> {
+    /// What the jj menu asks for on the bottom line, and the char the cursor is on.
+    pub fn prompt(&self) -> Option<(String, usize)> {
         self.menu.as_ref().and_then(Menu::prompt)
     }
 
@@ -166,6 +174,12 @@ impl Drawer {
             }
             motions::Step::Bookmarks(rev) => Outcome::Bookmarks(rev),
             motions::Step::PushPlan(revs) => Outcome::PushPlan(revs),
+        }
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        if let Some(menu) = self.menu.as_mut() {
+            menu.paste(text);
         }
     }
 

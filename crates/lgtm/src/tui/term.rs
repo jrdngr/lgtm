@@ -3,12 +3,13 @@
 //! mouse is captured for clicks and the wheel, and pastes come as one event.
 
 use std::io::stdout;
+use std::time::Duration;
 
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, KeyCode,
-    KeyEvent, KeyModifiers, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event, KeyCode, KeyEvent, KeyModifiers, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
     PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
@@ -45,6 +46,23 @@ impl Term {
     pub fn stop(self) {
         self.release();
     }
+}
+
+/// How long to wait for the user before looking at everything else.
+const WAIT: Duration = Duration::from_millis(50);
+/// The most events taken between two draws.
+const BATCH: usize = 256;
+
+/// The events that are in, waiting a moment for the first. Taken together, held keys and
+/// fast typing are drawn once however slow a draw is.
+pub fn events() -> std::io::Result<Vec<Event>> {
+    let mut out = Vec::new();
+    let mut wait = WAIT;
+    while out.len() < BATCH && event::poll(wait)? {
+        out.push(event::read()?);
+        wait = Duration::ZERO;
+    }
+    Ok(out)
 }
 
 /// Turns on the kitty keyboard protocol where the terminal has it. Returns whether it did.

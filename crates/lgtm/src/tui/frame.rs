@@ -120,7 +120,7 @@ pub(super) fn draw_editor_with_drawer(
     e.draw(c, drawer::Drawer::beside(body));
     d.draw(c, body);
     match prompt {
-        Some(text) => keybar::prompt(c, bottom, &text, &[]),
+        Some((text, cursor)) => keybar::prompt_at(c, bottom, &text, cursor, &[]),
         None => {
             keybar::draw_badged(c, bottom, badge, &hints);
         }

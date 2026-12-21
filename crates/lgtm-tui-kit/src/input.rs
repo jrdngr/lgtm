@@ -22,6 +22,13 @@ pub struct Input {
 }
 
 impl Input {
+    /// `text`, the cursor at its end.
+    pub fn new(text: &str) -> Self {
+        let mut input = Self::default();
+        input.set(text);
+        input
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -48,6 +55,15 @@ impl Input {
         self.cursor += s.chars().count();
     }
 
+    /// Pastes `s` at the cursor, all on one line.
+    pub fn paste(&mut self, s: &str) {
+        self.insert(
+            &s.trim_end_matches(['\n', '\r'])
+                .replace("\r\n", " ")
+                .replace(['\n', '\r'], " "),
+        );
+    }
+
     fn len(&self) -> usize {
         self.text.chars().count()
     }
@@ -61,7 +77,7 @@ impl Input {
     }
 
     /// Deletes the chars from `from` to `to`, and puts the cursor at `from`.
-    fn delete(&mut self, from: usize, to: usize) -> Edit {
+    pub fn delete(&mut self, from: usize, to: usize) -> Edit {
         if from >= to {
             return Edit::Kept;
         }
@@ -95,7 +111,8 @@ impl Input {
         i
     }
 
-    fn go(&mut self, to: usize) -> Edit {
+    /// Puts the cursor before char `to`, or at the end.
+    pub fn go(&mut self, to: usize) -> Edit {
         self.cursor = to.min(self.len());
         Edit::Kept
     }

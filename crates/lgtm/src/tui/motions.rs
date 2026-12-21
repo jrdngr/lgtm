@@ -3,6 +3,7 @@
 //! push that would create bookmarks on the remote asks first.
 
 use lgtm_core::jj::{JjAction, PushPlan};
+use lgtm_tui_kit::input::Input;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +58,7 @@ enum State {
     /// The keys typed so far.
     Keys(String),
     /// Typing a new bookmark's name, or the cursor commit's description.
-    Ask(Kind, String),
+    Ask(Kind, Input),
     /// Waiting for the nearest bookmarks.
     Loading,
     /// Picking one of them by its number.
@@ -147,12 +148,11 @@ impl Menu {
     fn start(&mut self, kind: Kind) -> Step {
         match kind {
             Kind::Describe => {
-                let text = title(&self.target.description).to_string();
-                self.state = State::Ask(kind, text);
+                self.state = State::Ask(kind, Input::new(title(&self.target.description)));
                 Step::Stay
             }
             Kind::BookmarkCreate => {
-                self.state = State::Ask(kind, String::new());
+                self.state = State::Ask(kind, Input::default());
                 Step::Stay
             }
             Kind::BookmarkSet => {
@@ -187,22 +187,17 @@ impl Menu {
                     Step::Close
                 }
             }
-            State::Ask(kind, text) => match key.code {
-                KeyCode::Enter if text.trim().is_empty() && *kind != Kind::Describe => Step::Stay,
-                KeyCode::Enter => {
-                    let (kind, text) = (*kind, text.trim().to_string());
-                    Step::Run(self.action(kind, &text))
+            State::Ask(kind, input) => {
+                if key.code != KeyCode::Enter {
+                    input.key(&key);
+                    return Step::Stay;
                 }
-                KeyCode::Backspace => {
-                    text.pop();
-                    Step::Stay
+                let (kind, text) = (*kind, input.text().trim().to_string());
+                match text.is_empty() && kind != Kind::Describe {
+                    true => Step::Stay,
+                    false => Step::Run(self.action(kind, &text)),
                 }
-                KeyCode::Char(c) => {
-                    text.push(c);
-                    Step::Stay
-                }
-                _ => Step::Stay,
-            },
+            }
             State::Loading | State::Planning => Step::Stay,
             State::Confirm(plan) => match key.code {
                 KeyCode::Char('y') => Step::Run(push(plan)),
@@ -223,6 +218,13 @@ impl Menu {
                     None => Step::Stay,
                 }
             }
+        }
+    }
+
+    /// Pastes into the line being typed.
+    pub fn paste(&mut self, text: &str) {
+        if let State::Ask(_, input) = &mut self.state {
+            input.paste(text);
         }
     }
 
@@ -247,8 +249,12 @@ impl Menu {
         Step::Stay
     }
 
-    /// The bottom line while typing or asking.
-    pub fn prompt(&self) -> Option<String> {
+    /// The bottom line while typing or asking, and the char the cursor is on.
+    pub fn prompt(&self) -> Option<(String, usize)> {
+        let line = |label: &str, input: &Input| {
+            let cursor = label.chars().count() + input.cursor();
+            (format!("{label}{}", input.text()), cursor)
+        };
         match &self.state {
             State::Confirm(plan) => {
                 let noun = if plan.new_bookmarks.len() == 1 {
@@ -257,10 +263,12 @@ impl Menu {
                     "bookmarks"
                 };
                 let names = plan.new_bookmarks.join(", ");
-                Some(format!("Push new {noun} {names} to {}? y/n", plan.remote))
+                let text = format!("Push new {noun} {names} to {}? y/n", plan.remote);
+                let end = text.chars().count();
+                Some((text, end))
             }
-            State::Ask(Kind::Describe, text) => Some(format!("Describe: {text}")),
-            State::Ask(_, text) => Some(format!("Bookmark name: {text}")),
+            State::Ask(Kind::Describe, input) => Some(line("Describe: ", input)),
+            State::Ask(_, input) => Some(line("Bookmark name: ", input)),
             _ => None,
         }
     }
@@ -371,7 +379,7 @@ mod tests {
     fn describe_edits_the_first_line_and_keeps_the_body() {
         let mut m = menu();
         keys(&mut m, "d");
-        assert_eq!(m.prompt().as_deref(), Some("Describe: old title"));
+        assert_eq!(m.prompt().unwrap().0, "Describe: old title");
         let step = keys(&mut m, "<bs><bs><bs><bs><bs>name<ret>");
         assert_eq!(
             step,
@@ -403,8 +411,8 @@ mod tests {
         keys(&mut m, "gp");
         assert_eq!(m.push_plan(plan(&["feat"])), Step::Stay);
         assert_eq!(
-            m.prompt().as_deref(),
-            Some("Push new bookmark feat to origin? y/n")
+            m.prompt().unwrap().0,
+            "Push new bookmark feat to origin? y/n"
         );
         assert_eq!(
             keys(&mut m, "y"),

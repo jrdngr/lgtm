@@ -128,15 +128,7 @@ impl super::App {
             Outcome::Notes => self.toggle_notes(),
             Outcome::Mention(text) => self.mention(text),
             Outcome::Revisions => self.show_revisions(),
-            Outcome::Quit => {
-                if !self.buffers.blocks_quit() {
-                    return true;
-                }
-                self.screen = super::Screen::Editor;
-                if let Some(n) = self.notes.as_mut() {
-                    n.focused = false;
-                }
-            }
+            Outcome::Quit => return self.may_leave(),
             Outcome::None | Outcome::Review(..) | Outcome::Issues => {}
         }
         false
@@ -154,7 +146,7 @@ impl super::App {
         if !n.focused {
             let hints = r.hints(self.shift);
             let badge = Some(("REV", CYAN));
-            let prompt = r.prompt().map(|(t, o)| (t, o.to_vec()));
+            let prompt = r.prompt().map(|(t, at, o)| (t, at, o.to_vec()));
             let foot = match prompt {
                 Some(_) => 1,
                 None => keybar::rows(c.area.width, badge, &hints),
@@ -163,8 +155,8 @@ impl super::App {
                 return;
             };
             draw_beside(c, n, body, |c, rest| r.draw_diff_only(c, rest));
-            if let Some((text, offers)) = prompt {
-                keybar::prompt(c, bottom, &text, &offers);
+            if let Some((text, cursor, offers)) = prompt {
+                keybar::prompt_at(c, bottom, &text, cursor, &offers);
                 keybar::menu(c, body, &r.command_menu());
                 return;
             }
