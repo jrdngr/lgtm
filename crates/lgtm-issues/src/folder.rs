@@ -2,7 +2,7 @@
 //! the folder for its status.
 
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -224,33 +224,29 @@ impl Folder {
         Ok(issue)
     }
 
+    /// Holds off every other lgtm changing the folder's issues until dropped.
+    pub fn lock(&self) -> Result<fs::File> {
+        let dir = fs::File::open(self.issues_dir())?;
+        dir.lock()?;
+        Ok(dir)
+    }
+
     /// Files `issue` in its status's folder under the next free id, which it returns.
     pub fn create(&self, mut issue: Issue) -> Result<u32> {
         let dir = self.status_dir(&issue.status);
         if issue.status.is_empty() || !dir.is_dir() {
             bail!("no status {}", issue.status);
         }
-        let mut id = self.files()?.last().map_or(1, |(i, _)| i + 1);
-        loop {
-            issue.id = id;
-            let path = dir.join(issue.file_name());
-            match fs::File::create_new(&path) {
-                Ok(mut f) => {
-                    f.write_all(issue.render().as_bytes())?;
-                    return Ok(id);
-                }
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => id += 1,
-                Err(e) => return Err(e.into()),
-            }
-            if self.files()?.iter().any(|(i, _)| *i == id) {
-                id += 1;
-            }
-        }
+        let _lock = self.lock()?;
+        issue.id = self.files()?.last().map_or(1, |(i, _)| i + 1);
+        write(&issue, None, &dir.join(issue.file_name()))?;
+        Ok(issue.id)
     }
 
     /// Reads issue `id`, changes it with `change`, and writes it back under its name, in the
     /// folder for its status now.
     pub fn update<T>(&self, id: u32, change: impl FnOnce(&mut Issue) -> Result<T>) -> Result<T> {
+        let _lock = self.lock()?;
         let path = self.path(id)?;
         let mut issue = self.get(id)?;
         let out = change(&mut issue)?;
@@ -363,6 +359,34 @@ mod tests {
         let mut nowhere = issue("Nowhere");
         nowhere.status = "later".into();
         assert!(folder.create(nowhere).is_err());
+    }
+
+    #[test]
+    fn agents_writing_at_once_get_their_own_ids_and_lose_no_notes() {
+        let (dir, folder) = folder();
+        let shared = folder.create(issue("Shared")).unwrap();
+        std::thread::scope(|s| {
+            for n in 0..8 {
+                let root = dir.path();
+                s.spawn(move || {
+                    let folder = Folder::open(root).unwrap();
+                    for k in 0..5 {
+                        folder.create(issue(&format!("From {n}"))).unwrap();
+                        folder
+                            .update(shared, |i| {
+                                i.push("a", crate::issue::Kind::Note, &format!("{n}.{k}"), 1);
+                                Ok(())
+                            })
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        let (issues, bad) = folder.load().unwrap();
+        assert!(bad.is_empty(), "{bad:?}");
+        let ids: Vec<u32> = issues.iter().map(|i| i.id).collect();
+        assert_eq!(ids, (1..=41).collect::<Vec<_>>());
+        assert_eq!(folder.get(shared).unwrap().log.len(), 40);
     }
 
     #[test]

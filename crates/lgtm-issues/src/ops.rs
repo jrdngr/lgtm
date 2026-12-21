@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use crate::fields::{self, Kind};
 use crate::folder::Folder;
 use crate::header;
-use crate::issue::{Issue, Kind as LogKind};
+use crate::issue::{Issue, Kind as LogKind, qid_of};
 use crate::time::{self, Minute};
 use crate::workflow::{self, Verb, Workflow};
 
@@ -305,11 +305,21 @@ pub fn ask(
     if text.trim().is_empty() {
         bail!("the question is empty");
     }
+    let named = |s: &str| {
+        qid_of(s).with_context(|| format!("{s} isn't a question id; they look like Q1 or Q4b"))
+    };
+    let qid = named(qid)?;
+    let after = after.as_deref().map(named).transpose()?;
     folder.update(id, |i| {
-        let kind = LogKind::Question {
-            id: qid.into(),
-            after,
-        };
+        if let Some(a) = &after {
+            if *a == qid {
+                bail!("{qid} can't wait on itself");
+            }
+            if !i.questions().iter().any(|(q, _)| q.qid() == Some(a)) {
+                bail!("issue #{id} has no question {a} to wait on");
+            }
+        }
+        let kind = LogKind::Question { id: qid, after };
         i.push(who, kind, text, time::now());
         if i.term.is_none() || i.owner.as_deref() == Some(who) {
             i.term = term.or(i.term.take());
@@ -379,6 +389,8 @@ fn answer_at(
         bail!("the answer is empty");
     }
     let root = folder.root.display().to_string();
+    let named = qid_of(qid);
+    let qid = named.as_deref().unwrap_or(qid);
     folder.update(id, |i| {
         let Some((q, _)) = i
             .questions()
@@ -519,6 +531,28 @@ mod tests {
         assert!(answer(&folder, id, "Q1", "jordan", &Response::Reply(" ".into())).is_err());
         assert!(ask(&folder, id, "Q1", None, "a", None, "  ").is_err());
         assert!(file(&folder, " ", "", "a", None, vec![]).is_err());
+    }
+
+    #[test]
+    fn a_question_id_is_put_right_or_refused_and_waits_only_on_one_there_is() {
+        let (_dir, folder, id) = setup();
+        let ask = |qid: &str, after: Option<&str>| {
+            super::ask(&folder, id, qid, after.map(Into::into), "a", None, "Where?")
+        };
+        ask("q1", None).unwrap();
+        ask("2b", Some("q1")).unwrap();
+        for (qid, after) in [
+            ("Q1ab", None),
+            ("one", None),
+            ("Q3", Some("Q9")),
+            ("Q3", Some("Q3")),
+        ] {
+            assert!(ask(qid, after).is_err(), "{qid} {after:?}");
+        }
+        answer(&folder, id, "q1", "jordan", &pick(1)).unwrap();
+        let issue = folder.get(id).unwrap();
+        let ids: Vec<&str> = issue.waiting().iter().filter_map(|q| q.qid()).collect();
+        assert_eq!(ids, ["Q2b"]);
     }
 
     #[test]

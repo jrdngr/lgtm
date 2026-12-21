@@ -336,6 +336,13 @@ fn finish(mut e: Entry, lines: &[&str]) -> Entry {
     e
 }
 
+/// `s` as a question id: `q4b` and `4b` are `Q4b`. None when it can't be one.
+pub fn qid_of(s: &str) -> Option<String> {
+    let s = s.trim().to_ascii_lowercase();
+    let id = format!("Q{}", s.strip_prefix('q').unwrap_or(&s));
+    is_qid(&id).then_some(id)
+}
+
 /// A question or answer id: `Q` and digits, with an optional letter, like `Q4b`.
 fn is_qid(s: &str) -> bool {
     let Some(rest) = s.strip_prefix('Q') else {

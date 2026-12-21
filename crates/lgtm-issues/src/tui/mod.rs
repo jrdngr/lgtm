@@ -74,6 +74,8 @@ pub struct Issues {
     screen: Screen,
     sel: usize,
     top: usize,
+    /// Whether the wheel moved the list, which leaves the selected row until the next key.
+    loose: bool,
     filter: String,
     prompt: Option<(Ask, Input)>,
     notice: Option<String>,
@@ -123,6 +125,7 @@ impl Issues {
             screen: Screen::List,
             sel: 0,
             top: 0,
+            loose: false,
             filter: String::new(),
             prompt: None,
             notice: None,
@@ -233,7 +236,11 @@ impl Issues {
                     v.key(KeyEvent::new(code, KeyModifiers::NONE));
                 }
             }
-            Screen::List => {}
+            Screen::List => {
+                let last = self.rows().len().saturating_sub(self.height);
+                self.top = self.top.saturating_add_signed(by).min(last);
+                self.loose = true;
+            }
         }
     }
 
@@ -254,6 +261,7 @@ impl Issues {
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
         self.notice = None;
         self.outcome = Outcome::None;
+        self.loose = false;
         if key.code == KeyCode::Char('c')
             && key.modifiers.contains(KeyModifiers::SUPER)
             && let Some(text) = self.selection()
@@ -690,7 +698,9 @@ impl Issues {
             Screen::List => {
                 let rows = self.rows();
                 self.height = body.height as usize;
-                if self.sel < self.top {
+                if self.loose {
+                    self.top = self.top.min(rows.len().saturating_sub(1));
+                } else if self.sel < self.top {
                     self.top = self.sel;
                 } else if self.sel >= self.top + self.height {
                     self.top = self.sel + 1 - self.height;

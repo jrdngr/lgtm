@@ -31,6 +31,7 @@ fn read(folder: &Folder, id: u32) -> File {
 
 /// Puts back `to` in place of `from`, unless the file has changed since it was `from`.
 fn swap(folder: &Folder, id: u32, from: &File, to: &File) -> Result<()> {
+    let _lock = folder.lock()?;
     if read(folder, id) != *from {
         bail!("#{id} changed since");
     }

@@ -94,6 +94,38 @@ mod tests {
     }
 
     #[test]
+    fn the_wheel_moves_the_list_and_leaves_the_selection_until_a_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Folder::init(dir.path()).unwrap();
+        for n in 0..40 {
+            let mut i = Issue::new(0, &format!("Issue {n}"), None, "", 0);
+            i.status = "open".into();
+            folder.create(i).unwrap();
+        }
+        let mut s = Issues::new(folder, "jordan".into());
+        let area = Rect::new(0, 0, 80, 20);
+        let draw = |s: &mut Issues| {
+            let mut buf = ratatui::buffer::Buffer::empty(area);
+            s.draw(&mut lgtm_tui_kit::paint::Canvas::new(&mut buf, area));
+        };
+        draw(&mut s);
+        let sel = s.sel;
+        s.mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 5,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        });
+        draw(&mut s);
+        assert_eq!((s.top, s.sel), (3, sel));
+        s.key(ratatui::crossterm::event::KeyEvent::from(
+            ratatui::crossterm::event::KeyCode::Char('j'),
+        ));
+        draw(&mut s);
+        assert_eq!((s.top, s.sel), (sel + 1, sel + 1));
+    }
+
+    #[test]
     fn a_click_selects_a_second_opens_and_the_done_group_toggles() {
         let (_dir, mut s) = screen();
         let t = Instant::now();
