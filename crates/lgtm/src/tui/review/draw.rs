@@ -13,6 +13,7 @@ use super::rows::{Line, NoteKey};
 use super::wrap::code_parts;
 use super::{LIST_MIN, Review, list, tree};
 use crate::tui::edit::draw::char_colors;
+use crate::tui::field;
 use crate::tui::flow::Piece;
 use crate::tui::highlight::Sides;
 use crate::tui::load::Target;
@@ -482,13 +483,8 @@ impl Review {
                     _ if part <= lines.len() => {
                         c.put(x0, y, "│", border);
                         let line = lines[part - 1].as_str();
-                        c.put(x0 + 2, y, line, theme::fg(FG).bg(BG));
-                        if part - 1 == at_line {
-                            let before = cols::fit(line, at_col).len();
-                            let under = line[before..].chars().next().unwrap_or(' ');
-                            let x = x0 + 2 + at_col as u16;
-                            c.put(x, y, &under.to_string(), theme::fg(BG).bg(FG));
-                        }
+                        let cursor = (part - 1 == at_line).then_some(at_col);
+                        field::draw_line(c, x0 + 2, y, line, cursor);
                         c.put(x0 + w - 1, y, "│", border);
                     }
                     _ => {

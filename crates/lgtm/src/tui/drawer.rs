@@ -5,6 +5,7 @@ use crate::tui::help::Group;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
+use super::describe::Describe;
 use super::keybar::{self, Hint};
 use super::load::Target;
 use super::motions::{self, Menu};
@@ -229,9 +230,14 @@ impl Drawer {
         self.menu.as_ref().is_some_and(|m| !m.idle())
     }
 
+    /// Whether a description is being edited.
+    fn describing(&self) -> bool {
+        self.menu.as_ref().is_some_and(Menu::is_describing)
+    }
+
     /// Whether keys are going into a line being typed.
     pub fn typing(&self) -> bool {
-        self.prompt().is_some() || self.leader.active()
+        self.prompt().is_some() || self.describing() || self.leader.active()
     }
 
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
@@ -287,6 +293,12 @@ impl Drawer {
             let outcome = list.mouse(ev);
             return self.workspaces_outcome(outcome);
         }
+        if let Some(d) = self.menu.as_mut().and_then(Menu::describing) {
+            if ev.kind == MouseEventKind::Down(MouseButton::Left) {
+                d.click(ev.column, ev.row);
+            }
+            return Outcome::None;
+        }
         if self.in_motion() || self.busy.is_some() {
             return Outcome::None;
         }
@@ -330,6 +342,9 @@ impl Drawer {
                 ("Esc", "back", false),
             ];
         }
+        if self.describing() {
+            return Describe::hints();
+        }
         let mut hints = vec![
             ("j k", "move", false),
             ("J K", "range", false),
@@ -366,6 +381,9 @@ impl Drawer {
             let mut sub = Canvas::new(&mut *c.buf, side);
             self.picker.draw(&mut sub, side, true);
             self.draw_frame(&mut sub, side);
+            if let Some(d) = self.menu.as_mut().and_then(Menu::describing) {
+                return d.draw(&mut sub, side);
+            }
         }
         self.draw_menu(c, body, side);
     }

@@ -126,7 +126,7 @@ fn a_paste_goes_where_keys_type_and_not_into_the_file_behind() {
     t.wait("Describe");
     t.press("d");
     t.send(Event::Paste("pasted title\n".into()));
-    assert!(t.screen().contains("Describe: pasted title"));
+    assert!(t.screen().contains("pasted title"));
     assert!(t.app.buffers.unsaved().is_empty());
 
     t.press("<esc><esc>");

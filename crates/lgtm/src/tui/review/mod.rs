@@ -5,7 +5,6 @@ mod command;
 mod comments;
 mod draw;
 mod edit;
-mod field;
 mod help;
 mod items;
 mod keys;

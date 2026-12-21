@@ -8,10 +8,10 @@ use lgtm_core::store::{AgentComment, Store};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::Review;
-use super::field::{Field, Typed};
 use super::rows::{Line, NoteKey, Notes};
 use super::undo::Step;
 use super::wrap::wrap;
+use crate::tui::field::{Field, Typed};
 
 /// A comment being written under a row.
 pub struct Input {

@@ -1,4 +1,4 @@
-//! The text of a comment being written, with a cursor: the arrows, Home and End move it, a
+//! Text of several lines being written, like a comment, with a cursor: the arrows, Home and End move it, a
 //! click puts it where it lands, and Shift+Enter starts a new line.
 
 use std::ops::Range;
@@ -7,7 +7,9 @@ use lgtm_tui_kit::cols;
 use lgtm_tui_kit::input::{Edit, Input};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::wrap::code_parts;
+use super::paint::Canvas;
+use super::review::wrap::code_parts;
+use super::theme::{self, BG, FG};
 
 #[derive(Default)]
 pub struct Field {
@@ -66,8 +68,14 @@ impl Field {
         (line, cols::text(&before))
     }
 
-    fn chars(&self, r: Range<usize>) -> String {
+    /// The text of the chars in `r`.
+    pub fn chars(&self, r: Range<usize>) -> String {
         self.text().chars().skip(r.start).take(r.len()).collect()
+    }
+
+    /// Puts the cursor before char `at`.
+    pub fn go(&mut self, at: usize) {
+        self.input.go(at);
     }
 
     /// Puts the cursor on screen line `line` at column `col`, or at the line's end.
@@ -110,10 +118,10 @@ impl Field {
                 }
                 Typed::Moved
             }
-            KeyCode::Home => self.go(width, line, 0),
-            KeyCode::Char('a') if ctrl => self.go(width, line, 0),
-            KeyCode::End => self.go(width, line, usize::MAX / 2),
-            KeyCode::Char('e') if ctrl => self.go(width, line, usize::MAX / 2),
+            KeyCode::Home => self.line_to(width, line, 0),
+            KeyCode::Char('a') if ctrl => self.line_to(width, line, 0),
+            KeyCode::End => self.line_to(width, line, usize::MAX / 2),
+            KeyCode::Char('e') if ctrl => self.line_to(width, line, usize::MAX / 2),
             KeyCode::Char('u') if ctrl => {
                 let start = self.lines(width)[line].start;
                 self.input.delete(start, self.input.cursor()).into()
@@ -126,9 +134,19 @@ impl Field {
         }
     }
 
-    fn go(&mut self, width: usize, line: usize, col: usize) -> Typed {
+    fn line_to(&mut self, width: usize, line: usize, col: usize) -> Typed {
         self.place(width, line, col);
         Typed::Moved
+    }
+}
+
+/// Draws a screen line of a field at `(x, y)`, with a block on column `cursor` when it's there.
+pub fn draw_line(c: &mut Canvas, x: u16, y: u16, text: &str, cursor: Option<usize>) {
+    c.put(x, y, text, theme::fg(FG).bg(BG));
+    if let Some(col) = cursor {
+        let before = cols::fit(text, col).len();
+        let under = text[before..].chars().next().unwrap_or(' ');
+        c.put(x + col as u16, y, &under.to_string(), theme::fg(BG).bg(FG));
     }
 }
 

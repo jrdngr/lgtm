@@ -4,7 +4,9 @@
 
 use lgtm_core::jj::{JjAction, PushPlan};
 use lgtm_tui_kit::input::Input;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::describe::Describe;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -57,7 +59,9 @@ pub struct Target {
 enum State {
     /// The keys typed so far.
     Keys(String),
-    /// Typing a new bookmark's name, or the cursor commit's description.
+    /// Editing the cursor commit's description.
+    Describe(Describe),
+    /// Typing a new bookmark's name.
     Ask(Kind, Input),
     /// Waiting for the nearest bookmarks.
     Loading,
@@ -87,11 +91,6 @@ pub enum Step {
     PushPlan(String),
 }
 
-/// A description's first line, which Describe edits.
-fn title(description: &str) -> &str {
-    description.lines().next().unwrap_or("")
-}
-
 impl Menu {
     pub fn new(target: Target) -> Self {
         Self {
@@ -112,14 +111,10 @@ impl Menu {
             Kind::NewAfter => JjAction::NewAfter { rev },
             Kind::NewBefore => JjAction::NewBefore { rev },
             Kind::Edit => JjAction::Edit { rev },
-            Kind::Describe => {
-                // The typed line replaces the first; the body stays.
-                let body = t.description.find('\n').map_or("", |i| &t.description[i..]);
-                JjAction::Describe {
-                    rev,
-                    message: format!("{text}{body}"),
-                }
-            }
+            Kind::Describe => JjAction::Describe {
+                rev,
+                message: text.to_string(),
+            },
             Kind::Squash => JjAction::Squash {
                 revs: t.picked.clone(),
             },
@@ -148,7 +143,7 @@ impl Menu {
     fn start(&mut self, kind: Kind) -> Step {
         match kind {
             Kind::Describe => {
-                self.state = State::Ask(kind, Input::new(title(&self.target.description)));
+                self.state = State::Describe(Describe::new(&self.target.description));
                 Step::Stay
             }
             Kind::BookmarkCreate => {
@@ -187,13 +182,22 @@ impl Menu {
                     Step::Close
                 }
             }
+            State::Describe(d) => {
+                let newline = KeyModifiers::SHIFT | KeyModifiers::ALT;
+                if key.code != KeyCode::Enter || key.modifiers.intersects(newline) {
+                    d.key(key);
+                    return Step::Stay;
+                }
+                let text = d.text().trim_end().to_string();
+                Step::Run(self.action(Kind::Describe, &text))
+            }
             State::Ask(kind, input) => {
                 if key.code != KeyCode::Enter {
                     input.key(&key);
                     return Step::Stay;
                 }
                 let (kind, text) = (*kind, input.text().trim().to_string());
-                match text.is_empty() && kind != Kind::Describe {
+                match text.is_empty() {
                     true => Step::Stay,
                     false => Step::Run(self.action(kind, &text)),
                 }
@@ -223,9 +227,24 @@ impl Menu {
 
     /// Pastes into the line being typed.
     pub fn paste(&mut self, text: &str) {
-        if let State::Ask(_, input) = &mut self.state {
-            input.paste(text);
+        match &mut self.state {
+            State::Ask(_, input) => input.paste(text),
+            State::Describe(d) => d.paste(text),
+            _ => {}
         }
+    }
+
+    /// The box a description is edited in, while it's up.
+    pub fn describing(&mut self) -> Option<&mut Describe> {
+        match &mut self.state {
+            State::Describe(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    /// Whether a description is being edited.
+    pub fn is_describing(&self) -> bool {
+        matches!(self.state, State::Describe(_))
     }
 
     /// Takes the bookmarks nearest the cursor: sets the only one, or asks which.
@@ -267,7 +286,6 @@ impl Menu {
                 let end = text.chars().count();
                 Some((text, end))
             }
-            State::Ask(Kind::Describe, input) => Some(line("Describe: ", input)),
             State::Ask(_, input) => Some(line("Bookmark name: ", input)),
             _ => None,
         }
@@ -302,7 +320,7 @@ impl Menu {
                 .enumerate()
                 .map(|(i, n)| (format!("{} {n}", i + 1), "Set bookmark"))
                 .collect(),
-            State::Ask(..) | State::Confirm(_) => vec![],
+            State::Describe(_) | State::Ask(..) | State::Confirm(_) => vec![],
         }
     }
 }
@@ -376,16 +394,18 @@ mod tests {
     }
 
     #[test]
-    fn describe_edits_the_first_line_and_keeps_the_body() {
+    fn describe_edits_the_whole_description() {
         let mut m = menu();
         keys(&mut m, "d");
-        assert_eq!(m.prompt().unwrap().0, "Describe: old title");
-        let step = keys(&mut m, "<bs><bs><bs><bs><bs>name<ret>");
+        let step = keys(
+            &mut m,
+            "<bs><bs><bs><bs><bs>name<down><down><end>.<A-ret>more<ret>",
+        );
         assert_eq!(
             step,
             Step::Run(JjAction::Describe {
                 rev: "abc".into(),
-                message: "old name\n\nbody".into()
+                message: "old name\n\nbody.\nmore".into()
             })
         );
     }

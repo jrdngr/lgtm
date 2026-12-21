@@ -2,8 +2,10 @@
 
 mod app;
 mod decor;
+mod describe;
 mod drawer;
 mod edit;
+mod field;
 mod files;
 mod flagged;
 mod frame;
