@@ -335,7 +335,7 @@ pub fn workspace_edit(v: &Value) -> Vec<FileEdit> {
     out
 }
 
-fn text_edits(v: &Value) -> Vec<(Range, String)> {
+pub fn text_edits(v: &Value) -> Vec<(Range, String)> {
     let list = v.as_array().map(Vec::as_slice).unwrap_or_default();
     list.iter().filter_map(edit_of).collect()
 }

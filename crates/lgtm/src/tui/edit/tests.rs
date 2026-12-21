@@ -398,7 +398,9 @@ fn a_preview_has_the_editors_space_menu_less_what_works_on_the_text() {
     let keys: Vec<String> = e.pending_menu().into_iter().map(|(k, _)| k).collect();
     assert_eq!(
         keys,
-        ["o", "/", "'", "f", "b", "m", "a", "n", "p", "j", "O", "d"]
+        [
+            "o", "/", "'", "f", "b", "m", "a", "n", "p", "j", "O", "d", "s", "S"
+        ]
     );
     press(&mut e, "c");
     assert_eq!(e.current().unwrap().text.to_string(), "# Title\n");

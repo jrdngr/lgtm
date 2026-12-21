@@ -88,6 +88,7 @@ impl Editor {
                     }
                 }
             }
+            "fmt" | "format" => self.format(),
             "lsp-restart" => {
                 if let Some(o) = self.open.get(self.cur)
                     && !self.servers.lsp.restart(&o.real)

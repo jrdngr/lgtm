@@ -31,6 +31,9 @@ pub struct Servers {
     /// Filling in a completion already put in.
     pub(super) late: Option<Late>,
     pub(super) signature: Option<u64>,
+    /// Edits a rename or formatting asked for.
+    pub(super) edits: Option<super::rename::Edits>,
+    pub(super) symbols: Option<u64>,
     /// When the editor started, for the busy spinner.
     born: std::time::Instant,
 }
@@ -51,6 +54,8 @@ impl Servers {
             resolve_item: vec![],
             late: None,
             signature: None,
+            edits: None,
+            symbols: None,
             born: std::time::Instant::now(),
         };
         (servers, failed)
@@ -194,6 +199,11 @@ impl Editor {
                 self.servers.signature = None;
                 self.signatures(found);
             }
+            Event::Edits { ticket, edits, enc } => self.edits_came(ticket, &edits, enc),
+            Event::Symbols { ticket, found, enc } if self.servers.symbols == Some(ticket) => {
+                self.servers.symbols = None;
+                self.symbols_came(&found, enc);
+            }
             Event::ApplyEdit { edits, enc } => self.apply_edits(&edits, enc),
             Event::Notice(n) => self.notice = Some(n),
             _ => {}
@@ -232,6 +242,10 @@ impl Editor {
             Code::Implementation => self.servers.goto = lsp.goto(at, Goto::Implementation),
             Code::References => self.servers.goto = lsp.goto(at, Goto::References),
             Code::Actions => self.ask_actions(),
+            Code::Rename => self.ask_rename(),
+            Code::Format => self.format(),
+            Code::Symbols { project: false } => self.list_symbols(),
+            Code::Symbols { project: true } => self.find_symbols(),
             Code::Problem { .. } | Code::EdgeProblem { .. } | Code::Problems => {}
         }
     }

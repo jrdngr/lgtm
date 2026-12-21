@@ -173,7 +173,8 @@ pub(super) fn edit_buffer(b: &mut Buffer, edits: &[(lgtm_lsp::Range, String)], e
             )
         })
         .collect();
-    // From the last, so each edit's places hold.
+    // From the last, so each edit's places hold, and those at one place end up in order.
+    spans.reverse();
     spans.sort_by_key(|&(from, _, _)| std::cmp::Reverse(from));
     let (mut anchor, mut head) = (b.sel.anchor, b.sel.head);
     for (from, to, text) in spans {

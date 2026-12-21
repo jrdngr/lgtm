@@ -20,6 +20,7 @@ mod peek;
 mod popup;
 mod problems;
 mod prompt;
+mod rename;
 mod rendered;
 mod reveal;
 mod save;
@@ -30,6 +31,7 @@ mod session;
 mod sidebar;
 mod signature;
 mod split;
+mod symbols;
 #[cfg(test)]
 mod tests;
 mod tree_edits;

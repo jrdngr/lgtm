@@ -330,6 +330,14 @@ pub enum Code {
     Problems,
     /// The fixes and refactors at the cursor.
     Actions,
+    /// Rename the symbol at the cursor.
+    Rename,
+    /// Format the file.
+    Format,
+    /// The file's symbols, or the project's.
+    Symbols {
+        project: bool,
+    },
 }
 
 /// What `]` and `[` go to.
@@ -354,6 +362,10 @@ pub enum Pick {
     Grep,
     /// Places a language server found: references, or problems.
     Found,
+    /// The symbols in a file.
+    Symbols,
+    /// The project's symbols.
+    ProjectSymbols,
     /// The list picked from last, as it was left.
     Last,
 }
@@ -571,6 +583,20 @@ pub const BINDS: &[Bind] = &[
     b("space k", Code(Code::Hover), Both, "hover"),
     b("space d", Code(Code::Problems), Both, "problems"),
     b("space .", Code(Code::Actions), Both, "code actions"),
+    b("space r", Code(Code::Rename), Both, "rename symbol"),
+    b("=", Code(Code::Format), Both, "format"),
+    b(
+        "space s",
+        Code(Code::Symbols { project: false }),
+        Both,
+        "symbols",
+    ),
+    b(
+        "space S",
+        Code(Code::Symbols { project: true }),
+        Both,
+        "symbols in the project",
+    ),
     b(
         "] d",
         Code(Code::Problem { forward: true }),

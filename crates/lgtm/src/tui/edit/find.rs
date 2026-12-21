@@ -18,7 +18,7 @@ impl Editor {
         }
         let paths: Vec<(String, bool)> = match kind {
             Pick::Files | Pick::Grep => self.listed(),
-            Pick::Found | Pick::Last => vec![],
+            _ => vec![],
         };
         self.finder = Some(finder::Finder::new(kind, &self.root, paths));
     }
@@ -32,7 +32,9 @@ impl Editor {
         let Some(f) = self.finder.as_mut() else {
             return Outcome::None;
         };
-        match f.key(key) {
+        let outcome = f.key(key);
+        self.query_symbols();
+        match outcome {
             finder::Outcome::None => {}
             finder::Outcome::Close => {
                 self.close_finder();
@@ -45,6 +47,14 @@ impl Editor {
                 self.go_to(&it);
             }
             finder::Outcome::Pick(it, finder::How::Behind) => self.go_to(&it),
+            finder::Outcome::Pick(it, finder::How::Rename) => {
+                self.close_finder();
+                self.go_to(&it);
+                if self.current().is_some_and(|b| b.name == it.path) {
+                    self.find_name(&it.text);
+                    self.ask_rename();
+                }
+            }
             finder::Outcome::Pick(it, finder::How::Split { right }) => {
                 let Some(host) = split::host() else {
                     self.notice = Some("no pane to split".into());

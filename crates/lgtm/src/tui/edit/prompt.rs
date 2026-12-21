@@ -23,6 +23,8 @@ pub enum Line {
     New,
     /// Where to move the tree's file or folder, from the root.
     Move,
+    /// The new name of the symbol at the cursor.
+    Rename,
     /// Whether to delete the file or folder the line holds: y, or anything else for no.
     Delete,
 }
@@ -101,7 +103,7 @@ impl Editor {
         match line {
             Line::Command => Some(&mut self.history.commands),
             Line::Search | Line::Matches { .. } => Some(&mut self.history.patterns),
-            Line::New | Line::Overwrite | Line::Move | Line::Delete => None,
+            Line::New | Line::Overwrite | Line::Move | Line::Rename | Line::Delete => None,
         }
     }
 
@@ -279,6 +281,7 @@ impl Editor {
             }
             Line::New => self.new_file(text.trim()),
             Line::Move => self.move_path(&p.about, text.trim()),
+            Line::Rename => self.rename_symbol(&p.about, text.trim()),
             Line::Overwrite | Line::Delete => {}
         }
         Outcome::None
@@ -318,7 +321,8 @@ impl Editor {
             Line::Matches { split } => {
                 let _ = self.keys.select_matches(&mut open.buf, &text, split);
             }
-            Line::Command | Line::New | Line::Move | Line::Overwrite | Line::Delete => {}
+            Line::Command | Line::New | Line::Move | Line::Rename => {}
+            Line::Overwrite | Line::Delete => {}
         }
     }
 
@@ -332,6 +336,7 @@ impl Editor {
             Line::Matches { split: true } => "split: ",
             Line::New => "new: ",
             Line::Move => "move: ",
+            Line::Rename => "rename: ",
             Line::Overwrite | Line::Delete => {
                 let text = match p.line {
                     Line::Delete => self.delete_question(&p.about),

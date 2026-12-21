@@ -9,7 +9,7 @@ use crate::edit::keys::{Action, Mode, View};
 
 /// The `space` keys that work on the text, so the markdown preview leaves them out.
 const TEXT_ONLY: &[&str] = &[
-    "space c", "space x", "space k", "space w", "space i", "space .", "space z",
+    "space c", "space x", "space k", "space w", "space i", "space .", "space r", "space z",
 ];
 
 /// Whether the `space` keys `seq` do anything over the markdown preview.

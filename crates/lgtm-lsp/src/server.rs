@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::client::Client;
 use crate::config::Lang;
 use crate::pos::Encoding;
-use crate::{Event, Goto, parse, signature, uri};
+use crate::{Event, FileEdit, Goto, parse, signature, symbols, uri};
 
 /// What a request was, to read its answer.
 pub enum Ask {
@@ -20,6 +20,11 @@ pub enum Ask {
     Resolve(u64),
     ResolveItem(u64),
     Signatures(u64),
+    Rename(u64),
+    /// Formatting this file.
+    Format(u64, PathBuf),
+    /// The symbols in this file, or the project's.
+    Symbols(u64, Option<PathBuf>),
     /// A command run; its edits come as `workspace/applyEdit`.
     Execute,
 }
@@ -216,6 +221,24 @@ impl Server {
                 ticket,
                 found: signature::parse(result, self.enc),
             }),
+            Ask::Rename(ticket) => Some(Event::Edits {
+                ticket,
+                edits: parse::workspace_edit(result),
+                enc: self.enc,
+            }),
+            Ask::Format(ticket, path) => Some(Event::Edits {
+                ticket,
+                edits: vec![FileEdit {
+                    path,
+                    edits: parse::text_edits(result),
+                }],
+                enc: self.enc,
+            }),
+            Ask::Symbols(ticket, path) => Some(Event::Symbols {
+                ticket,
+                found: symbols::parse(result, path.as_deref()),
+                enc: self.enc,
+            }),
             Ask::Execute => None,
         }
     }
@@ -301,6 +324,9 @@ fn initialize(lang: &Lang, root: &Path) -> Value {
                 "typeDefinition": goto,
                 "implementation": goto,
                 "references": {},
+                "rename": {},
+                "formatting": {},
+                "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
                 "codeAction": {
                     "codeActionLiteralSupport": {"codeActionKind": {"valueSet": [
                         "", "quickfix", "refactor", "refactor.extract", "refactor.inline",

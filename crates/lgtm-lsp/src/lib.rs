@@ -6,9 +6,11 @@ mod client;
 pub mod config;
 mod parse;
 pub mod pos;
+mod requests;
 mod rpc;
 mod server;
 pub mod signature;
+mod symbols;
 pub mod uri;
 mod watched;
 
@@ -24,6 +26,7 @@ pub use config::Config;
 pub use parse::{Action, Diagnostic, FileEdit, Item, Location, Severity};
 pub use pos::{Encoding, Pos, Range};
 pub use signature::{Signature, Signatures};
+pub use symbols::Symbol;
 
 use client::{Client, Incoming};
 use server::{Ask, Server};
@@ -97,6 +100,17 @@ pub enum Event {
     Signatures {
         ticket: u64,
         found: Option<Signatures>,
+    },
+    /// The edits a rename or formatting makes.
+    Edits {
+        ticket: u64,
+        edits: Vec<FileEdit>,
+        enc: Encoding,
+    },
+    Symbols {
+        ticket: u64,
+        found: Vec<Symbol>,
+        enc: Encoding,
     },
     /// Edits a server asked to make, after running a command.
     ApplyEdit {

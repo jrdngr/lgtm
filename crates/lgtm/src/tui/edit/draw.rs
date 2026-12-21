@@ -13,6 +13,7 @@ use super::peek::Opened;
 use crate::edit::buffer::{Buffer, Sel};
 use crate::edit::gutter::Mark;
 use crate::edit::keymap;
+use crate::edit::keymap::Pick;
 use crate::edit::keys::Mode;
 use crate::edit::pairs;
 use crate::edit::wrap::{column, place, row_starts};
@@ -110,9 +111,14 @@ impl Editor {
     pub fn hints(&self) -> Vec<Hint<'static>> {
         if let Some(f) = self.finder.as_ref() {
             let mut hints = vec![("↑ ↓", "move", false), ("Enter", "open", false)];
-            hints.push(("A-i", "ignored", f.with_ignored()));
+            if matches!(f.kind, Pick::Files | Pick::Grep) {
+                hints.push(("A-i", "ignored", f.with_ignored()));
+            }
             if let Some(on) = f.regex() {
-                hints.push(("C-r", "regex", on));
+                hints.push(("A-r", "regex", on));
+            }
+            if f.of_symbols() {
+                hints.push(("A-r", "rename", false));
             }
             hints.push(("C-t", "preview", f.peeking()));
             hints.push(("Esc", "close", false));
