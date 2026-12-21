@@ -33,8 +33,10 @@ in panes (splits), panes in spaces, and spaces in the window's layout.
   lgterm send t9 "Status?"         message an agent; it arrives when the agent ends its turn
   lgterm send t9 - <<'EOF'         a longer message, read from stdin
   lgterm send t9 --re 41 "Yes"     answer message #41
-  lgterm send t9 --wait "..."      block until it goes in (--timeout 30 to give up after 30s)
-  lgterm wait t9 [--timeout 600]   block until t9 is done, blocked or gone
+  lgterm send t9 --wait "..."      block until it goes in, 10 minutes at most
+                                   (--timeout 30 for 30s)
+  lgterm wait t9 [50]              block until t9 is done, blocked or gone, 50 seconds at
+                                   most, or 10 minutes; exits 124 when time is up
   lgterm read t9 [--lines 50]      the text on t9's screen
   lgterm status "phase 2: tests"   say what you're doing; shown in ls and on your tab
   lgterm ls [--json] [--tree]      every terminal: id, status, space, name, status line;

@@ -43,6 +43,8 @@ pub struct Agent {
     pub status: Status,
     /// Whether its hooks report its status.
     hooked: bool,
+    /// Whether it ended a turn and hasn't started another, though the user has seen it.
+    finished: bool,
     pub session: Option<String>,
     quiet: u8,
     /// Polls in a row it has looked gone.
@@ -61,6 +63,7 @@ impl Agent {
             kind,
             status: Status::Idle,
             hooked: false,
+            finished: false,
             session: None,
             quiet: 0,
             gone: 0,
@@ -255,6 +258,12 @@ impl Agents {
             return;
         };
         agent.quiet = 0;
+        match reported {
+            Status::Done => agent.finished = true,
+            Status::Working | Status::Blocked => agent.finished = false,
+            Status::Idle if agent.status == Status::Working => agent.finished = true,
+            _ => {}
+        }
         let old = agent.status;
         agent.status = status;
         if old != status && matches!(status, Status::Blocked | Status::Done) {
@@ -311,8 +320,13 @@ impl Agents {
     /// Answers once the agent in `term` is done, blocked or gone.
     pub fn wait(&mut self, term: TermId, reply: async_channel::Sender<Reply>) {
         let queued = self.messages.iter().any(|m| m.queued && m.to == term);
-        match self.status(term) {
-            Some(s @ (Status::Done | Status::Blocked)) if !queued => {
+        let now = self.agents.get(&term).and_then(|a| match a.status {
+            Status::Blocked => Some(Status::Blocked),
+            Status::Done | Status::Idle if a.finished => Some(Status::Done),
+            _ => None,
+        });
+        match now {
+            Some(s) if !queued => {
                 let _ = reply.try_send(Reply::Ok(s.name().into()));
             }
             _ => {
@@ -631,6 +645,15 @@ mod tests {
         assert_eq!(a.status(T), Some(Status::Idle));
         assert_eq!(rx.try_recv(), Ok(Reply::Ok("done".into())));
         assert_eq!(alerts(&mut a), 0);
+
+        // A wait that comes after the user saw it finish ends at once too.
+        let (tx, rx) = async_channel::bounded(1);
+        a.wait(T, tx);
+        assert_eq!(rx.try_recv(), Ok(Reply::Ok("done".into())));
+        hook(&mut a, json!({"hook_event_name": "UserPromptSubmit"}));
+        let (tx, rx) = async_channel::bounded(1);
+        a.wait(T, tx);
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

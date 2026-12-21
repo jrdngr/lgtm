@@ -21,13 +21,13 @@ usage:
   lgterm layout [OPEN...]
     OPEN: [--from T] [--cwd DIR] [--focus] [--name NAME]
           [--agent claude|codex|pi [--prompt-file FILE]] [-- CMD... | -- AGENT ARGS...]
-  lgterm send T [--re ID] [--wait] [--timeout SECONDS] MESSAGE...|-
+  lgterm send T [--re ID] [--wait | --timeout SECONDS] MESSAGE...|-
   lgterm ask [--after ID] [FILE|-]
   lgterm ask --cancel ID
   lgterm questions
   lgterm status [TEXT...]
   lgterm type T TEXT... [--enter]
-  lgterm wait T [--timeout SECONDS]
+  lgterm wait T [SECONDS]
   lgterm read T [--lines N]
   lgterm focus T
   lgterm close T
@@ -215,8 +215,11 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
                 wait,
             };
             f.done()?;
-            let limit = if wait { timeout } else { Some(DEFAULT_WAIT) };
-            return Ok(Some((request, limit)));
+            let limit = match wait {
+                true => timeout.unwrap_or(AGENT_WAIT),
+                false => DEFAULT_WAIT,
+            };
+            return Ok(Some((request, Some(limit))));
         }
         "ask" => {
             let term = this_term().ok_or("not inside an lgterm terminal")?;
@@ -264,10 +267,13 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             }
         }
         "wait" => {
-            let timeout = timeout(&mut f)?;
             let term = f.positional("terminal")?;
+            let limit = match f.args.is_empty() {
+                true => AGENT_WAIT,
+                false => seconds(&f.positional("seconds")?)?,
+            };
             f.done()?;
-            return Ok(Some((Request::Wait { term }, timeout)));
+            return Ok(Some((Request::Wait { term }, Some(limit))));
         }
         "read" => {
             let lines = f
@@ -324,17 +330,20 @@ fn message_id(id: &str) -> Result<u64, String> {
 /// How long a command waits for the app's answer, unless it asks to wait longer.
 const DEFAULT_WAIT: Duration = Duration::from_secs(10);
 
+/// How long a command waits for an agent, unless told how long.
+const AGENT_WAIT: Duration = Duration::from_secs(600);
+
 /// `--timeout SECONDS`, if given.
 fn timeout(f: &mut Flags) -> Result<Option<Duration>, String> {
-    f.value("--timeout")?
-        .map(|t| {
-            t.parse::<f64>()
-                .ok()
-                .and_then(|s| Duration::try_from_secs_f64(s).ok())
-                .filter(|d| !d.is_zero())
-                .ok_or_else(|| format!("bad timeout: {t}"))
-        })
-        .transpose()
+    f.value("--timeout")?.map(|t| seconds(&t)).transpose()
+}
+
+fn seconds(t: &str) -> Result<Duration, String> {
+    t.parse::<f64>()
+        .ok()
+        .and_then(|s| Duration::try_from_secs_f64(s).ok())
+        .filter(|d| !d.is_zero())
+        .ok_or_else(|| format!("bad timeout: {t}"))
 }
 
 /// The text of `--prompt-file FILE`, if given.
@@ -439,7 +448,7 @@ mod tests {
         assert!(parse(&args(&["focus", "t1", "t2"])).is_err());
         assert!(parse(&args(&["send", "t1"])).is_err());
         for t in ["-1", "nan", "0", "1e-12", "inf"] {
-            assert!(parse(&args(&["wait", "t1", "--timeout", t])).is_err());
+            assert!(parse(&args(&["wait", "t1", t])).is_err());
         }
     }
 
@@ -459,7 +468,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(matches!(request, Request::Send { wait: true, .. }));
-        assert_eq!(limit, None);
+        assert_eq!(limit, Some(AGENT_WAIT));
         let (request, limit) = parse(&args(&["send", "t2", "--timeout", "5", "hi"]))
             .unwrap()
             .unwrap();
@@ -490,16 +499,12 @@ mod tests {
     }
 
     #[test]
-    fn wait_has_no_timeout_unless_asked() {
-        let args: Vec<String> = ["wait", "t2"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(parse(&args).unwrap().unwrap().1, None);
-        let args: Vec<String> = ["wait", "t2", "--timeout", "1.5"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(
-            parse(&args).unwrap().unwrap().1,
-            Some(Duration::from_millis(1500))
-        );
+    fn wait_always_has_a_limit() {
+        let limit = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            parse(&args).unwrap().unwrap().1
+        };
+        assert_eq!(limit(&["wait", "t2"]), Some(AGENT_WAIT));
+        assert_eq!(limit(&["wait", "t2", "50"]), Some(Duration::from_secs(50)));
     }
 }
