@@ -248,6 +248,22 @@ fn a_typed_bracket_and_enter_indent_the_next_line() {
 }
 
 #[test]
+fn a_new_line_from_a_blank_line_takes_the_indent_of_the_code_above() {
+    let src = "fn a() {\n    if x {\n        y();\n    }\n[\n]}\n";
+    let want = "fn a() {\n    if x {\n        y();\n    }\n\n    z[\n]}\n";
+    assert_eq!(run_rs(src, "oz<esc>"), want);
+    assert_eq!(run_rs(src, "i<ret>z<esc>"), want);
+    assert_eq!(
+        run_rs(src, "Oz<esc>"),
+        "fn a() {\n    if x {\n        y();\n    }\n    z[\n]\n}\n"
+    );
+    assert_eq!(
+        run_rs("fn a() {\n\n[\n]}\n", "oz<esc>"),
+        "fn a() {\n\n\n    z[\n]}\n"
+    );
+}
+
+#[test]
 fn enter_after_a_closed_line_keeps_its_indent() {
     assert_eq!(
         run_rs("    f(x)[;]\n", "a<ret>y<esc>;"),

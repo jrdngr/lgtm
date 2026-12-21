@@ -11,6 +11,9 @@ use super::wrap::TAB;
 /// pair like `{}`, the indent of the line the closer moves to.
 pub fn line_break(b: &Buffer, at: usize) -> (String, Option<String>) {
     let line = b.line_of(at);
+    if let Some(indent) = blank_indent(b, line) {
+        return (indent, None);
+    }
     let start = b.line_start(line);
     // Not more indent than the cursor is into the line.
     let base: String = b.indent(line).chars().take(at - start).collect();
@@ -27,6 +30,22 @@ pub fn line_break(b: &Buffer, at: usize) -> (String, Option<String>) {
     let indent = format!("{base}{}", motion::indent_unit(b));
     let closes = after.trim_start().starts_with([')', ']', '}']);
     (indent, closes.then_some(base))
+}
+
+/// The indent a blank `line` stands for, having lost its own: what a break at the end of
+/// the last line above with text would give. None when `line` has text, or none is above.
+pub fn blank_indent(b: &Buffer, line: usize) -> Option<String> {
+    if !is_blank(b, line) {
+        return None;
+    }
+    let above = (0..line).rev().find(|&l| !is_blank(b, l))?;
+    Some(line_break(b, b.line_end(above)).0)
+}
+
+fn is_blank(b: &Buffer, line: usize) -> bool {
+    b.slice(b.line_start(line), b.line_end(line))
+        .chars()
+        .all(|c| c == ' ' || c == '\t')
 }
 
 /// Breaks the line at the gap `at`, indenting the new line, and returns where typing goes.

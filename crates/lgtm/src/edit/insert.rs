@@ -70,8 +70,8 @@ impl Keys {
         b.checkpoint();
         let line = b.line_of(b.sel.head);
         let start = b.line_start(line);
-        if line > 0 && start == b.line_end(line) {
-            let indent = indent::line_break(b, b.line_end(line - 1)).0;
+        if start == b.line_end(line) {
+            let indent = indent::line_break(b, start).0;
             b.insert(start, &indent);
             b.sel = Sel::point(start + indent.chars().count());
         } else {
@@ -106,7 +106,9 @@ impl Keys {
             b.insert(end, &format!("\n{indent}"));
             end + 1 + indent.chars().count()
         } else {
-            let indent = carried.unwrap_or_else(|| b.indent(line));
+            let indent = carried
+                .or_else(|| indent::blank_indent(b, line))
+                .unwrap_or_else(|| b.indent(line));
             let start = b.line_start(line);
             b.insert(start, &format!("{indent}\n"));
             start + indent.chars().count()
