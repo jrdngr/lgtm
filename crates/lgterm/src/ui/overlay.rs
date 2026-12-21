@@ -8,10 +8,10 @@ use gpui::{
 
 use super::Workspace;
 use super::confirm::Confirm;
+use super::keybinds::Keybinds;
 use super::menu::Menu;
 use super::palette::Palette;
 use super::rename::Rename;
-use super::scrollbar::Scrollbar;
 use super::settings_commands::CommandBox;
 
 pub enum Overlay {
@@ -22,11 +22,7 @@ pub enum Overlay {
         _blur: Subscription,
         commands: Vec<CommandBox>,
     },
-    Keybinds {
-        focus: FocusHandle,
-        _blur: Subscription,
-        bar: Scrollbar,
-    },
+    Keybinds(Keybinds),
     Confirm(Confirm),
     Questions(super::questions::Asking),
     /// Leaves the keyboard where it is.

@@ -194,7 +194,7 @@ impl Workspace {
     }
 }
 
-fn magnifier() -> AnyElement {
+pub(super) fn magnifier() -> AnyElement {
     canvas(
         |_, _, _| {},
         |bounds, _, window, _| {

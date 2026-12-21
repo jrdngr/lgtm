@@ -1,15 +1,17 @@
 //! The Keybinds dialog: every shortcut, read only.
 
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseMoveEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, px, rgb,
 };
 
 use super::Workspace;
 use super::actions::{COMMANDS, display};
 use super::overlay::{Overlay, backdrop};
-use super::palette::chip;
+use super::palette::{chip, magnifier};
 use super::scrollbar::Scrollbar;
+use crate::input::TextInput;
 use crate::theme;
 
 /// Each section's commands, by palette name.
@@ -132,17 +134,49 @@ fn sections() -> Vec<(&'static str, Vec<Row>)> {
     out
 }
 
+/// The rows whose name, section or keys hold every word of `query`, under their sections.
+fn matching(sections: Vec<(&'static str, Vec<Row>)>, query: &str) -> Vec<(&'static str, Vec<Row>)> {
+    let query = query.to_lowercase();
+    let mut out = sections;
+    for (title, rows) in &mut out {
+        rows.retain(|(name, keys)| {
+            let keys: Vec<String> = keys.iter().map(|k| k.concat()).collect();
+            let row = format!("{title} {name} {}", keys.join(" ")).to_lowercase();
+            query.split_whitespace().all(|word| row.contains(word))
+        });
+    }
+    out.retain(|(_, rows)| !rows.is_empty());
+    out
+}
+
+/// The dialog while it's up.
+pub struct Keybinds {
+    query: Entity<TextInput>,
+    focus: FocusHandle,
+    bar: Scrollbar,
+    _blur: Subscription,
+    _query: Subscription,
+}
+
 impl Workspace {
     pub(super) fn open_keybinds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.overlay, Some(Overlay::Keybinds { .. })) {
+        if matches!(self.overlay, Some(Overlay::Keybinds(_))) {
             self.close_overlay(window, cx);
-        } else {
-            self.show_overlay(window, cx, |focus, _blur| Overlay::Keybinds {
-                focus,
-                _blur,
-                bar: Scrollbar::default(),
-            });
+            return;
         }
+        let query = cx.new(|cx| TextInput::new("", cx));
+        let changes = cx.subscribe(&query, |_, _, _, cx| cx.notify());
+        let typing = query.focus_handle(cx);
+        self.show_overlay(window, cx, |focus, blur| {
+            Overlay::Keybinds(Keybinds {
+                query,
+                focus,
+                bar: Scrollbar::default(),
+                _blur: blur,
+                _query: changes,
+            })
+        });
+        window.focus(&typing, cx);
     }
 
     fn keybinds_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -157,9 +191,13 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let Some(Overlay::Keybinds { focus, bar, .. }) = &self.overlay else {
+        let Some(Overlay::Keybinds(Keybinds {
+            query, focus, bar, ..
+        })) = &self.overlay
+        else {
             return None;
         };
+        let shown = matching(sections(), query.read(cx).text());
         let section = |title: &'static str| {
             div()
                 .pt(px(18.))
@@ -199,9 +237,9 @@ impl Workspace {
         let two = viewport.width >= px(TWO_COLUMNS_FROM);
         let body = div().flex().gap(px(36.)).px(px(24.));
         let body = if two {
-            body.children(halves(sections()).map(column))
+            body.children(halves(shown).map(column))
         } else {
-            body.child(column(sections()))
+            body.child(column(shown))
         };
         let list_h = (viewport.height - px(220.)).max(px(120.));
         let dialog = div()
@@ -251,6 +289,25 @@ impl Workspace {
                     )
                     .child(
                         div()
+                            .ml_auto()
+                            .mr(px(16.))
+                            .w(px(240.))
+                            .h(theme::ui(28.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .px(px(8.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(rgb(theme::CARD_BORDER))
+                            .bg(rgb(theme::CARD))
+                            .text_size(theme::ui(13.))
+                            .text_color(rgb(theme::TEXT_STRONG))
+                            .child(magnifier())
+                            .child(div().flex_1().min_w_0().h_full().child(query.clone())),
+                    )
+                    .child(
+                        div()
                             .id("close-keybinds")
                             .text_size(theme::ui(18.))
                             .text_color(rgb(theme::TEXT_MUTED))
@@ -278,7 +335,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{EXTRAS, SECTIONS, halves, sections};
+    use super::{EXTRAS, SECTIONS, halves, matching, sections};
     use crate::ui::actions::COMMANDS;
 
     #[test]
@@ -319,6 +376,20 @@ mod tests {
             s[5].1.len(),
             EXTRAS.iter().filter(|e| e.0 == "TERMINAL").count()
         );
+    }
+
+    #[test]
+    fn a_search_keeps_rows_holding_every_word_in_their_name_section_or_keys() {
+        let names = |q: &str| -> Vec<&str> {
+            matching(sections(), q)
+                .iter()
+                .flat_map(|(_, rows)| rows.iter().map(|r| r.0))
+                .collect()
+        };
+        assert_eq!(names("tab close"), ["Close tab", "Reopen closed tab"]);
+        assert!(names("⌘k").contains(&"Command palette"));
+        assert_eq!(names("layouts next"), ["Next layout"]);
+        assert!(names("zzz").is_empty());
     }
 
     #[test]
