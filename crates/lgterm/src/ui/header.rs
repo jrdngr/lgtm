@@ -8,7 +8,8 @@ use gpui::{
 };
 
 use super::Workspace;
-use super::actions::ToggleSidebar;
+use super::actions::{OpenQuestions, ToggleSidebar};
+use super::waiting::question_chip;
 use crate::theme;
 
 const SIZE: f32 = 22.;
@@ -49,7 +50,26 @@ impl Workspace {
             .into_any_element();
         let mut buttons = vec![toggle];
         buttons.extend(self.update_button(cx));
+        buttons.extend(self.questions_button());
         buttons
+    }
+
+    /// `Q 3` while any agent has questions waiting; opens the dialog with all of them.
+    fn questions_button(&self) -> Option<AnyElement> {
+        let n = self.agents.questions.len();
+        (n > 0).then(|| {
+            div()
+                .id("all-questions-header")
+                .h(px(SIZE))
+                .flex_none()
+                .flex()
+                .items_center()
+                .occlude()
+                .cursor_pointer()
+                .child(question_chip(&format!("Q {n}")))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenQuestions), cx))
+                .into_any_element()
+        })
     }
 
     /// The buttons in the badges-only sidebar, under the traffic lights, wrapping.
@@ -73,20 +93,14 @@ impl Workspace {
             return None;
         }
         let mut buttons = self.header_buttons(cx);
-        let left = if self.sidebar {
+        let row = div().absolute().top(px(12.)).flex().gap(px(GAP));
+        let row = if self.sidebar {
             buttons.reverse();
-            let n = buttons.len() as f32;
-            self.sidebar_width - 15. - n * SIZE - (n - 1.) * GAP
+            row.left_0().w(px(self.sidebar_width - 15.)).justify_end()
         } else {
-            theme::TRAFFIC_X + theme::TRAFFIC_W + 2.
+            row.left(px(theme::TRAFFIC_X + theme::TRAFFIC_W + 2.))
         };
-        let row = div()
-            .absolute()
-            .top(px(12.))
-            .left(px(left))
-            .flex()
-            .gap(px(GAP))
-            .children(buttons);
+        let row = row.children(buttons);
         Some(row.into_any_element())
     }
 }
