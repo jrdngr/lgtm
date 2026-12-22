@@ -378,7 +378,6 @@ fn space_m_switches_from_the_tree_and_a_preview_but_space_types_while_inserting(
     let out = press_last(&mut e, "mr");
     assert!(matches!(out, Outcome::Review(p, 0, _) if p.is_empty()));
     e.open("a.md", 1).unwrap();
-    e.in_sidebar = false;
     press(&mut e, "<space>p");
     assert!(e.previewing());
     assert!(matches!(press_last(&mut e, "<space>mi"), Outcome::Issues));
@@ -418,7 +417,6 @@ fn space_j_asks_for_the_revisions_from_the_text_the_tree_and_a_preview() {
     e.browse();
     assert!(matches!(press_last(&mut e, "<space>j"), Outcome::Revisions));
     e.open("a.md", 1).unwrap();
-    e.in_sidebar = false;
     assert!(matches!(press_last(&mut e, "<space>j"), Outcome::Revisions));
     press(&mut e, "<space>p");
     assert!(matches!(press_last(&mut e, "<space>j"), Outcome::Revisions));
@@ -727,4 +725,16 @@ fn space_a_over_a_preview_sends_the_source_lines_of_the_selected_text() {
     mouse(&mut e, MouseEventKind::Drag(MouseButton::Left), x + 17);
     let out = press_last(&mut e, "<space>a");
     assert!(matches!(out, Outcome::Mention(t) if t == "a.md:4-5"));
+}
+
+#[test]
+fn a_file_opened_while_the_tree_has_the_keys_takes_them() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").unwrap();
+    let mut e = Editor::new(dir.path());
+    e.browse();
+    e.open("a.txt", 1).unwrap();
+    press(&mut e, "j");
+    let b = e.current().unwrap();
+    assert_eq!(b.line_of(b.sel.head), 1);
 }

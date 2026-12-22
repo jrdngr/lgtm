@@ -270,7 +270,8 @@ impl Editor {
     }
 
     /// Opens the file `name`, a path in the workspace, at `line`, from 1, or goes to it when
-    /// it's open already. Line 0 leaves an open file's cursor where it was.
+    /// it's open already, with the keys on its text. Line 0 leaves an open file's cursor where
+    /// it was.
     pub fn open(&mut self, name: &str, line: u32) -> std::io::Result<()> {
         let (at, new) = match self.open.iter().position(|o| o.buf.name == name) {
             Some(i) => (i, false),
@@ -284,6 +285,7 @@ impl Editor {
         };
         self.cur = at;
         self.keys.mode = Mode::Normal;
+        self.in_sidebar = false;
         if line > 0 || new {
             go_line(&mut self.open[at].buf, line as usize);
         }

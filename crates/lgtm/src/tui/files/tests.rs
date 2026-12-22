@@ -283,3 +283,15 @@ fn empty_folders_show_in_the_tree() {
     assert_eq!(shown(&t), ["+docs/", "+src/"]);
     assert!(!t.is_ignored("docs"));
 }
+
+#[test]
+fn a_file_selected_before_the_listing_gets_the_cursor_once_it_lands() {
+    let mut t = FileTree::default();
+    t.set_open_folders(&["src".into()]);
+    t.select("src/main.tsx");
+    t.set_listing(Listing {
+        files: PATHS.iter().map(|p| p.to_string()).collect(),
+        ..Listing::default()
+    });
+    assert_eq!(t.selected(), Some("src/main.tsx"));
+}

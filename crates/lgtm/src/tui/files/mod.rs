@@ -95,6 +95,8 @@ pub struct FileTree {
     /// How many files the search matched.
     matched: usize,
     sel: usize,
+    /// The path `select` asked for before the files were listed, for the cursor once they are.
+    wanted: Option<String>,
     top: usize,
     /// The cursor's row when last drawn: the view follows the cursor only when it moved, so
     /// the wheel can scroll away from it.
@@ -120,7 +122,10 @@ impl FileTree {
         if paths == self.paths && dirs == self.dirs {
             return;
         }
-        let at = self.selected().map(str::to_string);
+        let at = self
+            .wanted
+            .take()
+            .or_else(|| self.selected().map(str::to_string));
         self.root = Some(listing.root);
         self.paths = paths;
         self.ignored = listing.ignored.into_iter().collect();
@@ -318,8 +323,11 @@ impl FileTree {
         }
     }
 
-    /// Puts the cursor on `path` when it shows.
+    /// Puts the cursor on `path` when it shows, or once the files are listed.
     pub fn select(&mut self, path: &str) {
+        if !self.loaded {
+            self.wanted = Some(path.to_string());
+        }
         if let Some(i) = self.rows.iter().position(|r| r.path() == path) {
             self.sel = i;
         }
