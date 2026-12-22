@@ -124,6 +124,15 @@ impl Workspace {
                             let _ = w.open(None, Place::Layout, None, &[], true, window, cx);
                         }),
                     ))
+                    .child(div().flex_1())
+                    .when(self.removable(slot), |d| {
+                        d.child(expand::close(
+                            ("close-slot", slot.0),
+                            cx.listener(move |w, _, window, cx| {
+                                w.confirm_remove_split(slot, window, cx)
+                            }),
+                        ))
+                    })
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |w, ev: &MouseDownEvent, window, cx| {

@@ -217,7 +217,7 @@ impl Workspace {
 
     /// Whether a slot can come out of the layout: it isn't the only one, and the terminals that
     /// close with it aren't the last ones.
-    fn removable(&self, slot: SlotId) -> bool {
+    pub(super) fn removable(&self, slot: SlotId) -> bool {
         let slots = &self.model.layout().slots;
         let space = slots.find(slot).and_then(|s| s.space);
         slots.leaves().len() > 1 && (space.is_none() || self.model.spaces.len() > 1)

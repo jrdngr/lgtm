@@ -1,6 +1,6 @@
 //! The buttons in a space's title or a split's tabs: expand, which fills the window or the
 //! space with it and puts the layout back, a space's lock against agents, a slot's magnet,
-//! and an empty slot's add.
+//! and an empty slot's add and close.
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -69,6 +69,14 @@ pub fn add(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     icon_button(id, String::new(), "ui/plus.svg", true, on_click)
+}
+
+/// The button that takes an empty slot out of the layout.
+pub fn close(
+    id: impl Into<ElementId>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    icon_button(id, String::new(), "ui/close.svg", true, on_click)
 }
 
 /// `icon` turned by `turn` radians, as a button that shows while the pointer is over
