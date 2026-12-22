@@ -21,7 +21,7 @@ pub struct Session {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct File {
-    /// The path in the root, or the whole path for a file outside it.
+    /// The path in the root.
     pub name: String,
     /// The selection's ends, in chars.
     pub anchor: usize,

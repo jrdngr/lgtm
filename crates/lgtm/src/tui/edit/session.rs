@@ -6,12 +6,14 @@ use super::Editor;
 use crate::tui::session::{File, Session};
 
 impl Editor {
-    /// The files open, where each was left, and the tree's open folders.
+    /// The files open in the root, where each was left, and the tree's open folders.
     pub fn session(&self) -> Session {
+        let inside = |name: &String| !Path::new(name).is_absolute();
         Session {
             files: self
                 .open
                 .iter()
+                .filter(|o| inside(&o.buf.name))
                 .map(|o| File {
                     name: o.buf.name.clone(),
                     anchor: o.buf.sel.anchor,
@@ -19,16 +21,20 @@ impl Editor {
                     top: o.top,
                 })
                 .collect(),
-            current: self.current().map(|b| b.name.clone()),
+            current: self.current().map(|b| b.name.clone()).filter(inside),
             folders: self.sidebar.open_folders(),
             ..Session::default()
         }
     }
 
-    /// Opens the session's files that are still there, as they were left, and its folders.
+    /// Opens the session's files in the root that are still there, as they were left, and its
+    /// folders.
     pub fn resume(&mut self, session: &Session) {
         for f in &session.files {
-            if !self.root.join(&f.name).is_file() || self.open(&f.name, 0).is_err() {
+            if Path::new(&f.name).is_absolute()
+                || !self.root.join(&f.name).is_file()
+                || self.open(&f.name, 0).is_err()
+            {
                 continue;
             }
             let o = &mut self.open[self.cur];
@@ -60,6 +66,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{editor_on, press};
+    use crate::tui::session::File;
 
     #[test]
     fn a_session_brings_back_the_files_still_there_where_they_were_left() {
@@ -87,5 +94,33 @@ mod tests {
         );
         assert_ne!(a.sel.anchor, a.sel.head);
         assert_eq!(back.sidebar.open_folders(), ["b"]);
+    }
+
+    #[test]
+    fn files_outside_the_root_are_neither_kept_nor_brought_back() {
+        let (dir, mut e) = editor_on("one\n");
+        let elsewhere = tempfile::tempdir().unwrap();
+        let outside = elsewhere.path().join("out.json");
+        std::fs::write(&outside, "{}\n").unwrap();
+        let outside = outside.to_string_lossy().into_owned();
+        e.open(&outside, 1).unwrap();
+        assert_eq!(e.current().unwrap().name, outside);
+
+        let session = e.session();
+        let names: Vec<&str> = session.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["a.txt"]);
+        assert_eq!(session.current, None);
+
+        let mut old = session.clone();
+        old.files.push(File {
+            name: outside.clone(),
+            ..File::default()
+        });
+        old.current = Some(outside);
+        let mut back = crate::tui::edit::Editor::new(dir.path());
+        back.resume(&old);
+        let names: Vec<&str> = back.open.iter().map(|o| o.buf.name.as_str()).collect();
+        assert_eq!(names, ["a.txt"]);
+        assert_eq!(back.current().unwrap().name, "a.txt");
     }
 }
