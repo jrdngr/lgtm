@@ -163,5 +163,6 @@ impl Render for Workspace {
         .children(self.render_layout_list())
         .children(self.render_questions(window, cx))
         .children(self.render_menu(cx))
+        .children(self.render_rename(cx))
     }
 }

@@ -1,14 +1,17 @@
 //! Renaming a layout, group or space in place in the sidebar, or a tab in its tab bar.
+//! The badges-only sidebar has no room for names, so there the field floats beside it.
 
 use gpui::{
     AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Styled, Subscription, Window, div,
+    KeyDownEvent, ParentElement, Pixels, Point, Styled, Subscription, Window, anchored, deferred,
+    div, point, px, rgb,
 };
 
 use super::Workspace;
 use super::overlay::Overlay;
 use crate::input::{InputEvent, TextInput};
 use crate::model::{GroupId, LayoutId, SpaceId, TermId};
+use crate::theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -21,6 +24,8 @@ pub enum Target {
 pub struct Rename {
     pub target: Target,
     input: Entity<TextInput>,
+    /// Where the floating field lines up, in the badges-only sidebar.
+    at: Point<Pixels>,
     /// Saves the name when the keyboard goes elsewhere, like on a click off the field.
     _blur: Subscription,
     _submit: Subscription,
@@ -57,6 +62,7 @@ impl Workspace {
         self.overlay = Some(Overlay::Rename(Rename {
             target,
             input,
+            at: window.mouse_position(),
             _blur: blur,
             _submit: submit,
         }));
@@ -118,6 +124,36 @@ impl Workspace {
             Some(r) => r.field(cx).into_any_element(),
             None => label.into_any_element(),
         }
+    }
+
+    /// Lines the floating field up with `at`, like the spot a menu opened from.
+    pub(super) fn rename_at(&mut self, at: Point<Pixels>) {
+        if let Some(Overlay::Rename(r)) = &mut self.overlay {
+            r.at = at;
+        }
+    }
+
+    /// The name field beside the badges-only sidebar, for what has no name shown there.
+    pub(super) fn render_rename(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let r = self.renaming().filter(|r| {
+            self.sidebar && self.sidebar_icons() && !matches!(r.target, Target::Term(_))
+        })?;
+        let height = theme::ui(28.);
+        let at = point(px(self.sidebar_width + 6.), r.at.y - height / 2.);
+        let field = div()
+            .occlude()
+            .w(px(220.))
+            .h(height)
+            .px(px(8.))
+            .rounded(px(5.))
+            .bg(rgb(theme::DIALOG))
+            .border_1()
+            .border_color(rgb(theme::FOCUS))
+            .shadow_lg()
+            .text_size(theme::ui(12.))
+            .text_color(rgb(theme::TEXT))
+            .child(r.field(cx));
+        Some(deferred(anchored().position(at).snap_to_window().child(field)).into_any_element())
     }
 
     pub(super) fn renaming(&self) -> Option<&Rename> {

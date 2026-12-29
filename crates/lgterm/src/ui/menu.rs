@@ -173,6 +173,7 @@ impl Workspace {
                     .map(|s| self.space_label(s))
                     .unwrap_or_default();
                 self.start_rename(Target::Space(id), text, window, cx);
+                self.rename_at(menu.at);
             }
             (For::Space(id, _), Item::RemoveFromWindow) => {
                 self.apply(window, cx, |m| m.unassign(id))
@@ -185,6 +186,7 @@ impl Workspace {
                     self.model.select_layout(i);
                     let text = self.layout_label(i);
                     self.start_rename(Target::Layout(id), text, window, cx);
+                    self.rename_at(menu.at);
                 }
             }
             (For::Layout(id), Item::Delete) => self.confirm_delete_layout(id, window, cx),
@@ -209,6 +211,7 @@ impl Workspace {
             (For::Group(g), Item::Rename) => {
                 let text = self.model.find_group(g).map(|g| g.name.clone());
                 self.start_rename(Target::Group(g), text.unwrap_or_default(), window, cx);
+                self.rename_at(menu.at);
             }
             (For::Group(g), Item::Ungroup) => self.apply(window, cx, |m| m.ungroup(g)),
             _ => cx.notify(),
