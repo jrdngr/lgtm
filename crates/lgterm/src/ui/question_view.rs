@@ -195,6 +195,7 @@ impl Workspace {
                             .gap(px(8.))
                             .child(
                                 div()
+                                    .min_w_0()
                                     .text_size(theme::ui(13.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(theme::TEXT_STRONG))
