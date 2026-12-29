@@ -14,7 +14,7 @@ use super::branch::Nothing;
 use super::menu::For;
 use super::rename::Target;
 use super::space_drag::{self, DragsSpace};
-use super::{MovesWindow, Workspace, badge, tip};
+use super::{MovesWindow, Workspace, badge};
 use crate::agents::Kind;
 use crate::ipc::Place;
 use crate::model::{Space, SpaceId, TermId};
@@ -168,7 +168,8 @@ impl Workspace {
                 self.space_number(id)
                     .map(|n| badge::chip(n).absolute().top(px(-3.)).right(px(-5.))),
             )
-            .tooltip(tip::tip(label.clone()))
+            .child(self.track_badge(id))
+            .on_hover(cx.listener(move |w, hovered: &bool, _, cx| w.hover_badge(id, *hovered, cx)))
             .space_row(id, label, cx);
         space_drag::track_row(el, id, cx).into_any_element()
     }
@@ -194,16 +195,29 @@ impl Workspace {
         gap_above: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let mut rows = vec![self.space_row(space, gap_above, cx)];
+        let mut rows = vec![self.space_row(space, gap_above, true, cx)];
         if !self.collapsed.contains(&space.id.0) {
-            for term in space.terms().filter(|t| self.is_agent((*t).into())) {
-                rows.push(self.agent_row(term, cx));
-            }
+            rows.extend(self.agent_rows(space, cx));
         }
         rows
     }
 
-    fn space_row(&self, space: &Space, gap_above: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn agent_rows(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        space
+            .terms()
+            .filter(|t| self.is_agent((*t).into()))
+            .map(|term| self.agent_row(term, cx))
+            .collect()
+    }
+
+    /// A space's row, with an arrow to fold away its agents when `foldable`.
+    pub(super) fn space_row(
+        &self,
+        space: &Space,
+        gap_above: bool,
+        foldable: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = space.id;
         let layout = self.model.layout();
         let on = layout.slot_of(id).is_some();
@@ -212,7 +226,7 @@ impl Workspace {
             .terms()
             .filter(|t| self.is_agent((*t).into()))
             .collect();
-        let folded = self.collapsed.contains(&id.0);
+        let folded = foldable && self.collapsed.contains(&id.0);
         let label = self.space_label(space);
         let group = SharedString::from(format!("space-row-{}", id.0));
         let chevron = div()
@@ -221,7 +235,7 @@ impl Workspace {
             .flex_none()
             .text_size(theme::ui(10.))
             .text_color(gpui::transparent_black())
-            .when(!agents.is_empty(), |d| {
+            .when(foldable && !agents.is_empty(), |d| {
                 d.group_hover(group.clone(), |s| s.text_color(rgb(theme::ICON)))
                     .child(if folded { "▸" } else { "▾" })
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

@@ -23,6 +23,7 @@ mod messages;
 mod overlay;
 mod palette;
 mod panes;
+mod peek;
 mod procs;
 mod question_layers;
 mod question_view;
@@ -87,6 +88,8 @@ pub struct Workspace {
     marks: questions::Marks,
     toast_id: u64,
     space_drop: space_drag::SpaceDrop,
+    /// The space whose agents show beside its hovered badge.
+    peek: peek::Peek,
     layout_drop: layout_box::LayoutDrop,
     tab_drop: tab_drag::TabDrop,
     /// Spaces picked with ⌘-click on their titles, for commands like distribute.
@@ -147,6 +150,7 @@ impl Workspace {
             marks: Default::default(),
             toast_id: 0,
             space_drop: Default::default(),
+            peek: Default::default(),
             layout_drop: Default::default(),
             tab_drop: Default::default(),
             selected: Vec::new(),

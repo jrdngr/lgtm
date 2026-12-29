@@ -154,6 +154,7 @@ impl Render for Workspace {
         .child(self.render_main(window, cx))
         .children(self.render_header_buttons(cx))
         .children(self.render_toasts(None, cx))
+        .children(self.render_peek(cx))
         .children(self.render_space_drop(cx))
         .children(self.render_tab_drop(cx))
         .children(self.render_palette(cx))
