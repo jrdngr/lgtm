@@ -120,9 +120,7 @@ impl Render for Workspace {
         .on_action(cx.listener(|w, _: &CloseSplit, win, cx| w.close_split(win, cx)))
         .on_action(cx.listener(|w, _: &ReopenTab, win, cx| w.reopen(win, cx)))
         .on_action(cx.listener(|w, _: &NextWaiting, win, cx| w.next_waiting(win, cx)))
-        .on_action(
-            cx.listener(|w, _: &OpenQuestions, win, cx| w.open_questions(None, None, win, cx)),
-        )
+        .on_action(cx.listener(|w, _: &OpenQuestions, win, cx| w.open_questions(None, win, cx)))
         .on_action(
             cx.listener(|w, _: &ShowMessages, win, cx| w.apply(win, cx, Model::show_messages)),
         )

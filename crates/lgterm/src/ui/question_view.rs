@@ -1,5 +1,5 @@
 //! How a question looks: its decision line, subject, context, option cards and the answer box,
-//! inside the frame the popover and the dialog share.
+//! inside the dialog's frame.
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -414,7 +414,7 @@ impl Workspace {
             .child(self.answer_box(a, &draft, held, cx))
     }
 
-    /// The keys the popover and dialog take before the text box: ⌥1-9 pick an option.
+    /// The keys the dialog takes before the text box: ⌥1-9 pick an option.
     fn question_keys(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
         if k.modifiers.alt
@@ -427,7 +427,7 @@ impl Workspace {
         }
     }
 
-    /// The dialog or popover frame: keyboard, focus and the question keys.
+    /// The dialog frame: keyboard, focus and the question keys.
     pub(super) fn question_frame(
         &self,
         a: &Asking,

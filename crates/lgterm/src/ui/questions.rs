@@ -1,12 +1,7 @@
-//! Agents' questions for the user: the popover under an asking tab, the Questions dialog with
-//! every waiting question, drafts, and sending answers back to the agents that asked.
+//! Agents' questions for the user: the Questions dialog with every waiting question, drafts,
+//! and sending answers back to the agents that asked.
 
-use std::collections::HashMap;
-
-use gpui::{
-    AppContext, Bounds, Context, Entity, Focusable, KeyBinding, Pixels, Point, Subscription,
-    Window, actions, point, px,
-};
+use gpui::{AppContext, Context, Entity, Focusable, KeyBinding, Subscription, Window, actions};
 
 use lgterm_proto::IssueQuestion;
 use lgtm_issues::linked;
@@ -42,64 +37,45 @@ pub(super) struct Draft {
     pub text: String,
 }
 
-/// Questions shown over the window: the popover for one agent's, under its tab, or the dialog
-/// with everyone's.
+/// The Questions dialog over the window.
 pub(super) struct Asking {
     pub focus: gpui::FocusHandle,
     pub _blur: Subscription,
-    /// The agent whose questions the popover pages through; none for the dialog.
-    pub term: Option<TermId>,
-    /// Where the popover hangs from; centered at the top without one.
-    pub at: Option<Point<Pixels>>,
     /// The question shown.
     pub current: u64,
     pub input: Entity<TextInput>,
     pub _changes: Subscription,
 }
 
-/// Where each tab's question mark was last drawn, to hang the popover from.
-pub(super) type Marks = std::rc::Rc<std::cell::RefCell<HashMap<TermId, Bounds<Pixels>>>>;
-
 impl Workspace {
-    /// The questions the open popover or dialog pages through, oldest first.
-    pub(super) fn asked(&self, term: Option<TermId>) -> Vec<&Question> {
-        match term {
-            Some(t) => self.agents.questions_of(t),
-            None => {
-                let order = self.model.terms();
-                let mut all: Vec<&Question> = self.agents.questions.iter().collect();
-                all.sort_by_key(|q| {
-                    let place = order.iter().position(|t| *t == q.term);
-                    (place.unwrap_or(usize::MAX), q.id)
-                });
-                all
-            }
-        }
+    /// Every agent's questions, grouped by agent in tab order, oldest first.
+    pub(super) fn asked(&self) -> Vec<&Question> {
+        let order = self.model.terms();
+        let mut all: Vec<&Question> = self.agents.questions.iter().collect();
+        all.sort_by_key(|q| {
+            let place = order.iter().position(|t| *t == q.term);
+            (place.unwrap_or(usize::MAX), q.id)
+        });
+        all
     }
 
-    /// Opens `term`'s questions under its tab, or with no term, the dialog with all of them.
-    /// `at` is where the popover hangs from, else the tab's mark.
+    /// Opens the Questions dialog on the first answerable question, `term`'s when given.
     pub(super) fn open_questions(
         &mut self,
         term: Option<TermId>,
-        at: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let list = self.asked(term);
-        let Some(first) = list
-            .iter()
-            .find(|q| !self.agents.held(q))
+        let list = self.asked();
+        let open = |q: &&&Question| !self.agents.held(q);
+        let Some(first) = term
+            .and_then(|t| list.iter().filter(|q| q.term == t).find(open))
+            .or_else(|| list.iter().find(open))
             .or(list.first())
             .map(|q| q.id)
         else {
             return;
         };
-        let at = at.or_else(|| {
-            let marks = self.marks.borrow();
-            term.and_then(|t| marks.get(&t))
-                .map(|b| point(b.left() - px(24.), b.bottom() + px(8.)))
-        });
         let input = cx.new(|cx| TextInput::new(String::new(), cx).wrap());
         let changes = cx.subscribe_in(&input, window, |w, input, ev, window, cx| match ev {
             InputEvent::Changed => {
@@ -115,8 +91,6 @@ impl Workspace {
             Overlay::Questions(Asking {
                 focus,
                 _blur,
-                term,
-                at,
                 current: first,
                 input,
                 _changes: changes,
@@ -140,12 +114,12 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Moves `by` questions along the list the popover or dialog shows.
+    /// Moves `by` questions along the dialog's list.
     pub(super) fn step_question(&mut self, by: isize, cx: &mut Context<Self>) {
         let Some(Overlay::Questions(a)) = &self.overlay else {
             return;
         };
-        let ids: Vec<u64> = self.asked(a.term).iter().map(|q| q.id).collect();
+        let ids: Vec<u64> = self.asked().iter().map(|q| q.id).collect();
         let Some(at) = ids.iter().position(|&id| id == a.current) else {
             return;
         };
@@ -238,11 +212,10 @@ impl Workspace {
         self.drafts.remove(&q.id);
         self.dirty = true;
         cx.notify();
-        let term = match &self.overlay {
-            Some(Overlay::Questions(a)) if a.current == q.id => a.term,
-            _ => return,
-        };
-        let list = self.asked(term);
+        if !matches!(&self.overlay, Some(Overlay::Questions(a)) if a.current == q.id) {
+            return;
+        }
+        let list = self.asked();
         let next = list
             .iter()
             .find(|p| p.term == q.term && !self.agents.held(p))
@@ -346,7 +319,7 @@ impl Workspace {
     }
 
     /// The next agent ⌘J goes to: a blocked one, else one with a question, else a done one.
-    /// Landing on one with a question opens its popover.
+    /// Landing on one with a question opens the Questions dialog on its question.
     pub(super) fn next_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let order = self.model.terms();
         let Some(term) = self.agents.next_waiting(&order, self.model.term()) else {
@@ -355,10 +328,7 @@ impl Workspace {
         self.model.focus_term(term);
         self.focus_current(window, cx);
         if self.agents.status(term) != Some(Status::Blocked) && self.agents.has_answerable(term) {
-            // The tab's mark moves once the tab is shown, so the popover waits for a frame.
-            cx.on_next_frame(window, move |w, window, cx| {
-                w.open_questions(Some(term), None, window, cx)
-            });
+            self.open_questions(Some(term), window, cx);
         }
     }
 }

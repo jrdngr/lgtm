@@ -85,7 +85,6 @@ pub struct Workspace {
     toasts: Vec<toasts::Toast>,
     /// Answers being written, by question.
     drafts: HashMap<u64, questions::Draft>,
-    marks: questions::Marks,
     toast_id: u64,
     space_drop: space_drag::SpaceDrop,
     /// The space whose agents show beside its hovered badge.
@@ -147,7 +146,6 @@ impl Workspace {
             overlay: None,
             toasts: Vec::new(),
             drafts: HashMap::new(),
-            marks: Default::default(),
             toast_id: 0,
             space_drop: Default::default(),
             peek: Default::default(),

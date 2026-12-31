@@ -175,9 +175,7 @@ impl Workspace {
                     w.model.focus_term(term);
                     w.focus_current(window, cx);
                     if ask {
-                        cx.on_next_frame(window, move |w, window, cx| {
-                            w.open_questions(Some(term), None, window, cx)
-                        });
+                        w.open_questions(Some(term), window, cx);
                     }
                 }))
                 .child(if ask {
