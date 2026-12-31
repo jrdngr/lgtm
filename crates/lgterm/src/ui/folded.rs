@@ -129,8 +129,8 @@ impl Workspace {
     /// A strip tab's tooltip: its name, and its agent's status line under it.
     fn strip_tip(&self, tab: Tab) -> String {
         let label = self.term_label(tab);
-        match tab.term().and_then(|t| self.agents.line(t)) {
-            Some(line) => format!("{label}\n{line}"),
+        match tab.term().and_then(|t| self.agent_tip(t)) {
+            Some(text) => format!("{label}\n{text}"),
             None => label,
         }
     }

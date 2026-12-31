@@ -14,7 +14,7 @@ use super::branch::Nothing;
 use super::menu::For;
 use super::rename::Target;
 use super::space_drag::{self, DragsSpace};
-use super::{MovesWindow, Workspace, badge};
+use super::{MovesWindow, Workspace, badge, tip};
 use crate::agents::Kind;
 use crate::ipc::Place;
 use crate::model::{Space, SpaceId, TermId};
@@ -320,6 +320,7 @@ impl Workspace {
             )
             .children(self.waiting_mark(term, cx))
             .children(self.agents.shown(term).map(|s| self.mark(s)))
+            .when_some(self.agent_tip(term), |d, text| d.tooltip(tip::tip(text)))
             .on_click(cx.listener(move |w, _, window, cx| {
                 w.model.focus_term(term);
                 w.focus_current(window, cx);

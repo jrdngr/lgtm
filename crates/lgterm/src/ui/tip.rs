@@ -1,10 +1,13 @@
-//! The name shown after hovering a badge in the badges-only sidebar or a folded strip's tab.
+//! The text shown after hovering a badge in the badges-only sidebar, a folded strip's tab or
+//! an agent.
 
 use gpui::{
     AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, SharedString, Styled,
     Window, div, px, rgb,
 };
 
+use super::Workspace;
+use crate::model::TermId;
 use crate::theme;
 
 struct Tip(SharedString);
@@ -29,4 +32,16 @@ impl Render for Tip {
 pub(super) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text = text.into();
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
+}
+
+impl Workspace {
+    /// An agent's terminal number, with what it last said it's doing; nothing for a plain
+    /// terminal.
+    pub(super) fn agent_tip(&self, term: TermId) -> Option<String> {
+        self.agents.get(term)?;
+        Some(match self.agents.line(term) {
+            Some(line) => format!("{term}\n{line}"),
+            None => term.to_string(),
+        })
+    }
 }
