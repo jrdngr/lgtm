@@ -9,6 +9,7 @@ use lgtm_issues::linked;
 use super::Workspace;
 use super::overlay::Overlay;
 use crate::agents::messages::{Re, clock};
+use crate::agents::term_refs::term_ids;
 use crate::agents::{Question, Response, Status};
 use crate::input::{InputEvent, TextInput};
 use crate::model::{Tab, TermId};
@@ -269,6 +270,9 @@ impl Workspace {
         issue: Option<IssueQuestion>,
         cx: &mut Context<Self>,
     ) -> Result<u64, String> {
+        if issue.is_none() {
+            self.names_terminals(&text)?;
+        }
         let q = Question {
             id: 0,
             term,
@@ -287,6 +291,22 @@ impl Workspace {
         self.dirty = true;
         cx.notify();
         Ok(id)
+    }
+
+    /// Refuses text that calls live terminals by id: the user knows them by their tab names.
+    fn names_terminals(&self, text: &str) -> Result<(), String> {
+        let named: Vec<String> = term_ids(text)
+            .into_iter()
+            .filter(|id| self.terms.contains_key(id))
+            .map(|id| format!("{id} is \"{}\"", self.term_label(Tab::Term(id))))
+            .collect();
+        if named.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "call terminals by their tab names, which is what the user sees: {}",
+            named.join(", ")
+        ))
     }
 
     /// `term`'s open questions, one line each, for `lgterm questions`.

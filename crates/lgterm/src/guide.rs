@@ -53,7 +53,8 @@ start who you are and to report back with lgterm send. Talk to agents with send,
 send waits for its turn and never lands in what the user is typing.
 
 Address terminals by id, never by name: a new tab can take an old tab's name. When you talk
-to the user, call terminals by their tab names, which is what the user sees.
+to the user, in questions, status lines or your own terminal, call terminals by their tab
+names, which is what the user sees, never by id. lgterm ls gives each one's name.
 
 Set a status line when you start a phase of work. Keep it short, and leave out your name:
 your tab already shows it.
@@ -93,7 +94,9 @@ shape:
 
   Recommendation: option 1. <why>
 
-ask refuses a question without the `Q<n> — <subject>` line or numbered options. Use --after
+Name terminals in a question by their tab names, never ids like t9; ask refuses a question
+that calls an open terminal by id, and says its name. ask also refuses a question without the
+`Q<n> — <subject>` line or numbered options. Use --after
 when the answer to an earlier question could change this one. End your turn after asking:
 the answer arrives as "[lgterm message #60 from the user, re #57 "Q3 — ..."]", with the whole
 question you asked after it. An answer picks an option, maybe with notes. A reply instead of

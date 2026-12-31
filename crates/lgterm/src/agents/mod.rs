@@ -9,6 +9,7 @@ pub mod messages;
 pub mod owner;
 pub mod questions;
 pub mod status;
+pub mod term_refs;
 mod tracking;
 
 use std::collections::{HashMap, HashSet};
