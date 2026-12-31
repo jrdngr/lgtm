@@ -392,7 +392,7 @@ impl Workspace {
                         div()
                             .text_size(theme::ui(11.))
                             .text_color(rgba(if ready { 0xffffffb0 } else { 0x9b9b9b90 }))
-                            .child("⌘↩"),
+                            .child("↩"),
                     ),
             )
     }

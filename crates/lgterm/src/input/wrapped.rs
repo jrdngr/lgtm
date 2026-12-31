@@ -15,35 +15,94 @@ pub struct WrappedElement {
 }
 
 pub struct Prepaint {
-    line: Option<WrappedLine>,
+    lines: Option<Lines>,
     selection: Vec<PaintQuad>,
     cursor: Option<PaintQuad>,
 }
 
-fn shape(
-    text: &str,
-    run: &TextRun,
-    font_size: Pixels,
-    width: Option<Pixels>,
-    window: &Window,
-) -> Option<WrappedLine> {
-    let text: SharedString = text.to_owned().into();
-    let run = TextRun {
-        len: text.len(),
-        ..run.clone()
-    };
-    window
-        .text_system()
-        .shape_text(text, font_size, &[run], width, None)
-        .ok()?
-        .into_iter()
-        .next()
+/// The text's lines as last drawn: one per line of text, each wrapped to the box's width.
+pub struct Lines {
+    /// Each line with the byte offset it starts at.
+    rows: Vec<(usize, WrappedLine)>,
+    lh: Pixels,
 }
 
-/// Where index `at` is, from the box's top left.
-pub fn position(line: &WrappedLine, at: usize, line_height: Pixels) -> Point<Pixels> {
-    line.position_for_index(at, line_height)
-        .unwrap_or_else(|| point(line.width(), line.size(line_height).height - line_height))
+impl Lines {
+    fn shape(
+        text: &str,
+        run: &TextRun,
+        font_size: Pixels,
+        width: Option<Pixels>,
+        lh: Pixels,
+        window: &Window,
+    ) -> Lines {
+        let text: SharedString = text.to_owned().into();
+        let run = TextRun {
+            len: text.len(),
+            ..run.clone()
+        };
+        let shaped = window
+            .text_system()
+            .shape_text(text, font_size, &[run], width, None)
+            .unwrap_or_default();
+        let mut start = 0;
+        let rows = shaped
+            .into_iter()
+            .map(|line| {
+                let at = start;
+                start += line.len() + 1;
+                (at, line)
+            })
+            .collect();
+        Lines { rows, lh }
+    }
+
+    fn height(&self) -> Pixels {
+        let rows: usize = self
+            .rows
+            .iter()
+            .map(|(_, l)| l.wrap_boundaries().len() + 1)
+            .sum();
+        self.lh * rows.max(1) as f32
+    }
+
+    /// Each line with its start and how far down the box it is.
+    fn placed(&self) -> impl Iterator<Item = (usize, Pixels, &WrappedLine)> {
+        let mut y = px(0.);
+        self.rows.iter().map(move |(start, line)| {
+            let top = y;
+            y += line.size(self.lh).height;
+            (*start, top, line)
+        })
+    }
+
+    /// Where index `at` is, from the box's top left.
+    pub fn position(&self, at: usize) -> Point<Pixels> {
+        let Some((start, top, line)) = self.placed().take_while(|(s, ..)| *s <= at).last() else {
+            return point(px(0.), px(0.));
+        };
+        let p = line
+            .position_for_index(at - start, self.lh)
+            .unwrap_or_else(|| point(line.width(), line.size(self.lh).height - self.lh));
+        p + point(px(0.), top)
+    }
+
+    /// The index closest to `p`, from the box's top left.
+    pub fn index_at(&self, p: Point<Pixels>) -> usize {
+        let Some((start, top, line)) = self
+            .placed()
+            .take_while(|(_, top, _)| *top <= p.y)
+            .last()
+            .or_else(|| self.placed().next())
+        else {
+            return 0;
+        };
+        let local = point(p.x, p.y - top);
+        start
+            + line
+                .closest_index_for_position(local, self.lh)
+                .unwrap_or_else(|i| i)
+    }
 }
 
 impl Element for WrappedElement {
@@ -77,9 +136,8 @@ impl Element for WrappedElement {
                 AvailableSpace::Definite(w) => Some(w),
                 _ => None,
             });
-            let lines = shape(&text, &run, font_size, width, window)
-                .map_or(1, |l| l.wrap_boundaries().len() + 1);
-            size(width.unwrap_or(px(0.)), line_height * lines as f32)
+            let lines = Lines::shape(&text, &run, font_size, width, line_height, window);
+            size(width.unwrap_or(px(0.)), lines.height())
         });
         (id, ())
     }
@@ -98,11 +156,12 @@ impl Element for WrappedElement {
         let font_size = style.font_size.to_pixels(window.rem_size());
         let run = style.to_run(input.text.len());
         let lh = window.line_height();
-        let line = shape(
+        let lines = Lines::shape(
             &input.text,
             &run,
             font_size,
             Some(bounds.size.width),
+            lh,
             window,
         );
         let focused = input.focus.is_focused(window);
@@ -110,13 +169,11 @@ impl Element for WrappedElement {
         let origin = bounds.origin;
         let mut selection = Vec::new();
         let mut cursor = None;
-        if let Some(line) = &line
-            && focused
-        {
-            let a = position(line, selected.start, lh);
-            let b = position(line, selected.end, lh);
+        if focused {
+            let a = lines.position(selected.start);
+            let b = lines.position(selected.end);
             if selected.is_empty() {
-                let at = position(line, input.cursor(), lh);
+                let at = lines.position(input.cursor());
                 cursor = Some(fill(
                     Bounds::new(origin + at, size(px(1.5), lh)),
                     rgb(theme::TEXT),
@@ -138,7 +195,7 @@ impl Element for WrappedElement {
             }
         }
         Prepaint {
-            line,
+            lines: Some(lines),
             selection,
             cursor,
         }
@@ -163,23 +220,24 @@ impl Element for WrappedElement {
         for quad in prepaint.selection.drain(..) {
             window.paint_quad(quad);
         }
-        if let Some(line) = &prepaint.line {
-            let _ = line.paint(
-                bounds.origin,
-                window.line_height(),
-                TextAlign::Left,
-                Some(bounds),
-                window,
-                cx,
-            );
+        if let Some(lines) = &prepaint.lines {
+            for (_, top, line) in lines.placed() {
+                let _ = line.paint(
+                    bounds.origin + point(px(0.), top),
+                    lines.lh,
+                    TextAlign::Left,
+                    Some(bounds),
+                    window,
+                    cx,
+                );
+            }
         }
         if let Some(cursor) = prepaint.cursor.take() {
             window.paint_quad(cursor);
         }
-        let line = prepaint.line.take();
-        let lh = window.line_height();
+        let lines = prepaint.lines.take();
         self.input.update(cx, |i, _| {
-            i.wrapped = line.map(|l| (l, lh));
+            i.wrapped = lines;
             i.bounds = Some(bounds);
         });
     }

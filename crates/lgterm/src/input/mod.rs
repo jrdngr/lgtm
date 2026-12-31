@@ -42,6 +42,7 @@ actions!(
         Cut,
         Copy,
         Submit,
+        Newline,
     ]
 );
 
@@ -78,6 +79,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("cmd-x", Cut, c),
         KeyBinding::new("enter", Submit, c),
         KeyBinding::new("cmd-enter", Submit, c),
+        KeyBinding::new("shift-enter", Newline, c),
     ]);
 }
 
@@ -104,8 +106,8 @@ pub struct TextInput {
     fit: bool,
     /// Wraps onto more lines instead of scrolling sideways.
     wrap: bool,
-    /// The wrapped text as last drawn, with its line height.
-    wrapped: Option<(gpui::WrappedLine, Pixels)>,
+    /// The wrapped text as last drawn.
+    wrapped: Option<wrapped::Lines>,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -224,10 +226,8 @@ impl TextInput {
     }
 
     fn index_at(&self, p: Point<Pixels>) -> usize {
-        if let (Some(bounds), Some((line, lh))) = (self.bounds, &self.wrapped) {
-            return line
-                .closest_index_for_position(p - bounds.origin, *lh)
-                .unwrap_or_else(|i| i);
+        if let (Some(bounds), Some(lines)) = (self.bounds, &self.wrapped) {
+            return lines.index_at(p - bounds.origin);
         }
         let (Some(bounds), Some(line)) = (self.bounds, &self.line) else {
             return 0;
@@ -334,6 +334,11 @@ impl Render for TextInput {
                 }
             }))
             .on_action(cx.listener(|_, _: &Submit, _, cx| cx.emit(InputEvent::Submit)))
+            .when(self.wrap, |d| {
+                d.on_action(
+                    cx.listener(|t, _: &Newline, w, cx| t.replace(t.selected.clone(), "\n", w, cx)),
+                )
+            })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_up(
                 MouseButton::Left,

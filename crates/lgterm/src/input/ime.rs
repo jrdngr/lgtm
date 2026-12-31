@@ -89,12 +89,12 @@ impl EntityInputHandler for TextInput {
 
     fn paste(&mut self, item: ClipboardItem, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = item.text() {
-            self.replace(
-                self.selected.clone(),
-                &text.replace(['\r', '\n'], " "),
-                w,
-                cx,
-            );
+            let text = if self.wrap {
+                text.replace("\r\n", "\n").replace('\r', "\n")
+            } else {
+                text.replace(['\r', '\n'], " ")
+            };
+            self.replace(self.selected.clone(), &text, w, cx);
         }
     }
 
